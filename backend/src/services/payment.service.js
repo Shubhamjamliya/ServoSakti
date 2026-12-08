@@ -60,6 +60,21 @@ async function checkoutFor(payment, customer, description) {
   };
 }
 
+/**
+ * A bare Razorpay order for money that is not a customer Payment (an engineer's urgent-job hold).
+ * Returns { provider, orderId }; without keys (development) a mock order.
+ */
+async function createRawOrder({ amount, receipt, notes }) {
+  if (!(amount > 0)) throw new ApiError(400, 'Nothing to pay');
+  if (!live() && process.env.NODE_ENV === 'production') throw new ApiError(503, 'Online payments are not configured yet');
+  if (!live()) return { provider: 'mock', orderId: `mock_order_${receipt}` };
+  const order = await razorpay('/orders', { amount: paise(amount), currency: 'INR', receipt: String(receipt), notes });
+  return { provider: 'razorpay', orderId: order.id };
+}
+
+/** True when the Checkout callback signature proves Razorpay took this payment for this order. */
+const signatureOk = (orderId, rzpPaymentId, signature) => safeEqual(hmac(keys().secret, `${orderId}|${rzpPaymentId}`), signature);
+
 /** Marks a payment paid (idempotent) and runs what that payment unlocks. */
 async function markPaid(payment, razorpayPaymentId) {
   // atomic: when the browser callback and the webhook arrive together, only one of them confirms the payment
@@ -113,6 +128,8 @@ async function handleWebhook(rawBody, signature) {
   if (['payment.captured', 'order.paid'].includes(event.event) && entity?.order_id) {
     const payment = await Payment.findOne({ orderId: entity.order_id });
     if (payment && payment.status !== 'paid') await markPaid(payment, entity.id);
+    // not a customer payment: maybe an engineer's urgent-job hold
+    if (!payment) await require('./hold.service').markHeldByOrder(entity.order_id, entity.id);
   }
   if (event.event === 'payment.failed' && entity?.order_id) {
     await Payment.updateOne({ orderId: entity.order_id, status: 'created' }, { status: 'failed' });
@@ -226,4 +243,4 @@ async function payFromWallet({ customer, purpose, amount, serviceRequestId, subs
 /** Cash held per engineer (₹), from the wallets. */
 const cashHeld = (engineerIds) => wallets.cashHeldMap('engineer', engineerIds);
 
-module.exports = { live, createOrder, checkoutFor, markPaid, verifyCheckout, handleWebhook, refundPayment, syncBill, settleExcess, recordCash, payFromWallet, cashHeld };
+module.exports = { live, keys, createOrder, createRawOrder, signatureOk, checkoutFor, markPaid, verifyCheckout, handleWebhook, refundPayment, syncBill, settleExcess, recordCash, payFromWallet, cashHeld };

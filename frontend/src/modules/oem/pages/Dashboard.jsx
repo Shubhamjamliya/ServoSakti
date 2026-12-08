@@ -39,16 +39,16 @@ export default function Dashboard() {
               <AreaChart data={d?.monthly || []}>
                 <defs>
                   <linearGradient id="req" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#92400e" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#92400e" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#1456d8" stopOpacity={0.32} />
+                    <stop offset="95%" stopColor="#1456d8" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e7dfd1" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e6ebf3" />
                 <XAxis dataKey="month" tick={{ fontSize: 12 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Area type="monotone" dataKey="requests" name="Requests" stroke="#92400e" fill="url(#req)" strokeWidth={2} />
+                <Area type="monotone" dataKey="requests" name="Requests" stroke="#1456d8" fill="url(#req)" strokeWidth={2} />
                 <Area type="monotone" dataKey="closed" name="Closed" stroke="#16a34a" fill="transparent" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>

@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Send } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Search, Send } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input, NativeSelect, Textarea } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
-import { PageShell, DataTable } from '@/shared/components/PageShell';
+import { PageShell, DataTable, PaginationBar, useClientTable } from '@/shared/components/PageShell';
 import { api } from '@/shared/lib/api';
 import { useApi } from '@/shared/lib/useApi';
 import { useToast } from '@/shared/context/ToastContext';
@@ -24,8 +24,18 @@ export default function Broadcast() {
   const toast = useToast();
   const { data, reload } = useApi('/admin/broadcasts');
   const [form, setForm] = useState({ title: '', message: '', audience: 'all' });
+  const [audienceFilter, setAudienceFilter] = useState('all');
   const [sending, setSending] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const filteredHistory = useMemo(
+    () => (audienceFilter === 'all' ? (data || []) : (data || []).filter((r) => r.audience === audienceFilter)),
+    [data, audienceFilter]
+  );
+  const historyTable = useClientTable(
+    filteredHistory,
+    (r, q) => [r.title, r.message].some((v) => String(v || '').toLowerCase().includes(q)),
+    10
+  );
 
   const send = async (e) => {
     e.preventDefault();
@@ -67,9 +77,19 @@ export default function Broadcast() {
 
         <Card>
           <CardHeader><CardTitle>History</CardTitle></CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[160px] flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                <Input className="h-9 pl-9 text-sm" placeholder="Search broadcasts..." value={historyTable.query} onChange={(e) => historyTable.setQuery(e.target.value)} />
+              </div>
+              <NativeSelect className="h-9 w-40 text-sm" value={audienceFilter} onChange={(e) => { setAudienceFilter(e.target.value); historyTable.setPage(1); }}>
+                <option value="all">All audiences</option>
+                {AUDIENCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </NativeSelect>
+            </div>
             <DataTable
-              rows={data || []}
+              rows={historyTable.paged}
               empty="No broadcasts sent yet"
               columns={[
                 { key: 'createdAt', label: 'Sent', render: (r) => fmtDateTime(r.createdAt) },
@@ -78,6 +98,7 @@ export default function Broadcast() {
                 { key: 'recipients', label: 'Reach', render: (r) => r.recipients },
               ]}
             />
+            <PaginationBar page={historyTable.page} limit={historyTable.limit} total={historyTable.total} onPageChange={historyTable.setPage} onLimitChange={historyTable.setLimit} />
           </CardContent>
         </Card>
       </div>

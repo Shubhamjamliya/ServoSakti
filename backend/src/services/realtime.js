@@ -18,6 +18,11 @@ exports.notify = async (accountIds, title, body, type = 'info') => {
   push.sendPushToAccounts(ids, { title, body, data: { type } }).catch((e) => console.error('push failed', e.message));
 };
 
+/** Live-only event (nothing stored, no push), e.g. telling other candidates an offer was taken. */
+exports.emit = (accountIds, event, payload) => {
+  [...new Set((accountIds || []).filter(Boolean).map(String))].forEach((id) => io?.to(`user:${id}`).emit(event, payload));
+};
+
 exports.notifyAdmins = async (title, body, type) => {
   const admins = await Admin.find({ active: true }).select('_id').lean();
   return exports.notify(admins.map((a) => a._id), title, body, type);

@@ -28,7 +28,7 @@ export default function RateCards() {
       refreshKey={version}
       createLabel="Add Rate"
       columns={[
-        { key: 'oemName', label: 'OEM' },
+        { key: 'oemName', label: 'OEM', render: (r) => r.oemName || <span className="text-neutral-500">Platform (no OEM)</span>, csv: (r) => r.oemName || 'Platform' },
         { key: 'brand', label: 'Brand' },
         { key: 'jobType', label: 'Job type', render: (r) => labelOf(JOB_TYPES, r.jobType), csv: (r) => labelOf(JOB_TYPES, r.jobType) },
         { key: 'warranty', label: 'Coverage', render: (r) => labelOf(PAYOUT_COVERAGE, r.warranty), csv: (r) => labelOf(PAYOUT_COVERAGE, r.warranty) },
@@ -41,7 +41,7 @@ export default function RateCards() {
       ]}
       rowActions={({ row }) => <Button size="sm" variant="outline" onClick={() => toggle(row)}>{row.active ? 'Deactivate' : 'Activate'}</Button>}
       fields={[
-        { name: 'oemId', label: 'OEM', type: 'remote', endpoint: '/companies', params: { type: 'oem', status: 'approved' } },
+        { name: 'oemId', label: 'OEM (leave empty for products without an OEM)', type: 'remote', endpoint: '/companies', params: { type: 'oem', status: 'approved' }, required: false },
         { name: 'brand', label: 'Brand' },
         { name: 'jobType', label: 'Job type', type: 'select', options: JOB_TYPES },
         { name: 'warranty', label: 'Coverage of the job', type: 'select', options: PAYOUT_COVERAGE },

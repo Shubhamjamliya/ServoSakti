@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
 import { Input, NativeSelect, Textarea } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { DataTable, PageShell } from '@/shared/components/PageShell';
+import { DataTable, PageShell, PaginationBar, useClientTable } from '@/shared/components/PageShell';
 import ResourcePage from '@/shared/components/ResourcePage';
 import Tabs from '@/shared/components/Tabs';
 import { api } from '@/shared/lib/api';
@@ -96,7 +97,19 @@ function Ledger() {
 function Cash() {
   const toast = useToast();
   const [version, setVersion] = useState(0);
+  const [typeFilter, setTypeFilter] = useState('all');
   const { data: holders, reload } = useApi(`/wallet/cash/holders?v=${version}`);
+  const filteredHolders = useMemo(() => {
+    const items = (holders?.items || []).map((r) => ({ ...r, id: r._id }));
+    if (typeFilter === 'all') return items;
+    if (typeFilter === 'vendor') return items.filter((r) => r.ownerType === 'vendor');
+    if (typeFilter === 'independent') return items.filter((r) => r.ownerType !== 'vendor' && r.independent);
+    return items.filter((r) => r.ownerType !== 'vendor' && !r.independent);
+  }, [holders, typeFilter]);
+  const holderTable = useClientTable(
+    filteredHolders,
+    (r, q) => [r.ownerName, r.ownerPhone].some((v) => String(v || '').toLowerCase().includes(q))
+  );
   const bump = () => { setVersion((v) => v + 1); reload(); };
   const receive = async (row) => {
     const ref = window.prompt(`Cash received from ${row.ownerName}: ${inr(row.cashHeld)}. Receipt / reference?`, 'Received at office');
@@ -112,8 +125,20 @@ function Cash() {
     <div className="space-y-4">
       <PageShell eyebrow="Finance" title="Customer cash held">
         <p className="text-sm text-neutral-500">Cash engineers collected on site. Company engineers hand it to their service company, which deposits it; independent engineers deposit directly. Engineers above the cash limit (Settings) get no new calls.</p>
+        <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-neutral-200/80 bg-neutral-50/70 p-3">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Input className="h-9 bg-white pl-9 text-sm" placeholder="Search holder name or phone..." value={holderTable.query} onChange={(e) => holderTable.setQuery(e.target.value)} />
+          </div>
+          <NativeSelect className="h-9 w-full bg-white text-sm sm:w-52" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); holderTable.setPage(1); }}>
+            <option value="all">All holder types</option>
+            <option value="vendor">Service company</option>
+            <option value="independent">Independent engineer</option>
+            <option value="company">Company engineer</option>
+          </NativeSelect>
+        </div>
         <DataTable
-          rows={(holders?.items || []).map((r) => ({ ...r, id: r._id }))}
+          rows={holderTable.paged}
           empty="Nobody is holding customer cash"
           columns={[
             { key: 'ownerName', label: 'Name', render: (r) => `${r.ownerName || '—'}${r.ownerPhone ? ` · ${r.ownerPhone}` : ''}` },
@@ -122,6 +147,7 @@ function Cash() {
             { key: '_a', label: '', render: (r) => <Button size="sm" variant="outline" onClick={() => receive(r)}>Cash received</Button> },
           ]}
         />
+        <PaginationBar page={holderTable.page} limit={holderTable.limit} total={holderTable.total} onPageChange={holderTable.setPage} onLimitChange={holderTable.setLimit} />
       </PageShell>
       <ResourcePage
         eyebrow="Finance" title="Cash deposits" endpoint="/wallet/cash/deposits" refreshKey={version}

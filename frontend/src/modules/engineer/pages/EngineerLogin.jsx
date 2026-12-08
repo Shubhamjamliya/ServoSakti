@@ -6,6 +6,7 @@ import { api } from '@/shared/lib/api';
 import { cn } from '@/shared/lib/utils';
 import { MOBILE_THEME } from '@/shared/layout/mobileTheme';
 import { useBranding } from '@/shared/lib/useBranding';
+import SignupDocs, { ENGINEER_DOCS, missingDocs } from '@/shared/components/SignupDocs';
 
 const OTP_LENGTH = 4;
 const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -36,12 +37,13 @@ function IconInput({ icon: Icon, label, ...props }) {
 export default function EngineerLogin() {
   const { user, verifyOtp } = useAuth();
   const nav = useNavigate();
-  const [step, setStep] = useState('phone'); // phone | otp | onboarding | closed | done
+  const [step, setStep] = useState('phone'); // phone | otp | onboarding | documents | closed | done
   const branding = useBranding();
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(''));
   const [signupToken, setSignupToken] = useState(null);
   const [f, setF] = useState({ name: '', email: '', city: '', brands: '', areas: '', skills: '' });
+  const [kyc, setKyc] = useState([]);
   const [done, setDone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -103,9 +105,17 @@ export default function EngineerLogin() {
     if (next.every(Boolean)) verify(next.join(''));
   };
 
-  const register = async (e) => {
+  const toDocuments = (e) => {
     e.preventDefault();
     if (!f.name.trim() || !f.city.trim() || !list(f.brands).length) { setError('Name, city and at least one brand are required'); return; }
+    setError('');
+    setStep('documents');
+  };
+
+  const register = async (e) => {
+    e.preventDefault();
+    const missing = missingDocs(ENGINEER_DOCS, kyc);
+    if (missing) { setError(missing); return; }
     setLoading(true);
     setError('');
     try {
@@ -113,7 +123,7 @@ export default function EngineerLogin() {
         method: 'POST',
         body: {
           name: f.name.trim(), phone, email: f.email.trim() || undefined, signupToken, city: f.city.trim(),
-          skills: list(f.skills), certifications: list(f.brands).map((brand) => ({ brand })), serviceTerritories: list(f.areas),
+          skills: list(f.skills), certifications: list(f.brands).map((brand) => ({ brand })), serviceTerritories: list(f.areas), kyc,
         },
       });
       setDone(res.message || 'Registration received. You can sign in after admin approval.');
@@ -121,7 +131,7 @@ export default function EngineerLogin() {
     } catch (err) { setError(err.message || 'Registration failed'); } finally { setLoading(false); }
   };
 
-  const restart = () => { setStep('phone'); setOtp(Array(OTP_LENGTH).fill('')); setError(''); };
+  const restart = () => { setStep('phone'); setOtp(Array(OTP_LENGTH).fill('')); setKyc([]); setError(''); };
 
   return (
     <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#e9edf4] p-0 sm:p-4" style={MOBILE_THEME}>
@@ -204,8 +214,9 @@ export default function EngineerLogin() {
             )}
 
             {step === 'onboarding' && (
-              <form onSubmit={register} className="space-y-3">
+              <form onSubmit={toDocuments} className="space-y-3">
                 <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#1456d8]">Step 1 of 2 · Details</p>
                   <h2 className="text-[20px] font-extrabold tracking-tight text-[#0f172a] sm:text-[22px]">Join as Engineer</h2>
                   <p className="mt-0.5 text-[12px] text-[#64748b]">Tell us about your work. We verify every profile before you get jobs.</p>
                 </div>
@@ -220,10 +231,26 @@ export default function EngineerLogin() {
                 <IconInput icon={MapPin} label="Areas you can travel to" placeholder="e.g. Indore, Dewas" value={f.areas} onChange={set('areas')} />
                 <IconInput icon={Wrench} label="Skills" placeholder="e.g. AC, DG sets, UPS" value={f.skills} onChange={set('skills')} />
                 <ErrorLine>{error}</ErrorLine>
+                <button type="submit" className={btn}>Next: Documents <ArrowRight className="h-4 w-4" strokeWidth={2.2} /></button>
+                <button type="button" onClick={restart} className="w-full text-center text-[12px] font-semibold text-[#1456d8] hover:underline">Use a different number</button>
+              </form>
+            )}
+
+            {step === 'documents' && (
+              <form onSubmit={register} className="space-y-3">
+                <button type="button" onClick={() => { setError(''); setStep('onboarding'); }} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1456d8] hover:underline">
+                  <ArrowLeft className="h-3 w-3" /> Back to details
+                </button>
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#1456d8]">Step 2 of 2 · Documents</p>
+                  <h2 className="text-[20px] font-extrabold tracking-tight text-[#0f172a] sm:text-[22px]">Upload documents</h2>
+                  <p className="mt-0.5 text-[12px] text-[#64748b]">Aadhaar and driving licence, plus your ITI certificate or an experience letter.</p>
+                </div>
+                <SignupDocs defs={ENGINEER_DOCS} value={kyc} onChange={(v) => { setError(''); setKyc(v); }} signupToken={signupToken} />
+                <ErrorLine>{error}</ErrorLine>
                 <button type="submit" disabled={loading} className={btn}>
                   {loading ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating profile...</> : <>Submit for approval <ArrowRight className="h-4 w-4" strokeWidth={2.2} /></>}
                 </button>
-                <button type="button" onClick={restart} className="w-full text-center text-[12px] font-semibold text-[#1456d8] hover:underline">Use a different number</button>
               </form>
             )}
 

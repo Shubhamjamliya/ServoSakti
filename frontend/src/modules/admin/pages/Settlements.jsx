@@ -1,6 +1,7 @@
-import { CreditCard, Percent, Receipt, Wallet } from 'lucide-react';
+import { CreditCard, Percent, Receipt, Search, Wallet } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { DataTable, MetricCard, PageShell } from '@/shared/components/PageShell';
+import { Input } from '@/shared/components/ui/input';
+import { DataTable, MetricCard, PageShell, PaginationBar, useClientTable } from '@/shared/components/PageShell';
 import { Button } from '@/shared/components/ui/button';
 import { useApi } from '@/shared/lib/useApi';
 import { downloadCsv } from '@/shared/lib/format';
@@ -18,6 +19,8 @@ export default function Settlements() {
   const { data, loading, error } = useApi('/settlements/summary');
   const t = data?.totals;
   const v = (x) => (loading ? '—' : inr(x));
+  const oemTable = useClientTable(data?.byOem || [], (r, q) => String(r.name || '').toLowerCase().includes(q));
+  const vendorTable = useClientTable(data?.byVendor || [], (r, q) => String(r.name || '').toLowerCase().includes(q));
 
   return (
     <PageShell
@@ -33,12 +36,30 @@ export default function Settlements() {
         <MetricCard title="GST on billing" value={v(t?.tax)} helper="At configured rate" icon={Percent} accent="bg-violet-100" />
       </div>
       <Card>
-        <CardHeader><CardTitle>OEM-wise billing</CardTitle></CardHeader>
-        <CardContent><DataTable columns={cols('OEM')} rows={data?.byOem || []} /></CardContent>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <CardTitle>OEM-wise billing</CardTitle>
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Input className="h-9 pl-9 text-sm" placeholder="Filter OEM..." value={oemTable.query} onChange={(e) => oemTable.setQuery(e.target.value)} />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <DataTable columns={cols('OEM')} rows={oemTable.paged} />
+          <PaginationBar page={oemTable.page} limit={oemTable.limit} total={oemTable.total} onPageChange={oemTable.setPage} onLimitChange={oemTable.setLimit} />
+        </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Service company settlement</CardTitle></CardHeader>
-        <CardContent><DataTable columns={cols('Service company')} rows={data?.byVendor || []} /></CardContent>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <CardTitle>Service company settlement</CardTitle>
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Input className="h-9 pl-9 text-sm" placeholder="Filter service company..." value={vendorTable.query} onChange={(e) => vendorTable.setQuery(e.target.value)} />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <DataTable columns={cols('Service company')} rows={vendorTable.paged} />
+          <PaginationBar page={vendorTable.page} limit={vendorTable.limit} total={vendorTable.total} onPageChange={vendorTable.setPage} onLimitChange={vendorTable.setLimit} />
+        </CardContent>
       </Card>
       <p className="text-xs text-neutral-400">Tax figures use the GST rate in Settings; final tax treatment needs confirmation from the client's accountant.</p>
     </PageShell>

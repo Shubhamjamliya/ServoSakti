@@ -49,28 +49,8 @@ const otpFor = (sr, req) => {
 };
 const shapeFor = (req) => (sr) => ({ ...shape(sr), otp: otpFor(sr, req) });
 
-async function pickVendor(sr) {
-  const auths = await Authorization.find({ oemId: sr.oemId, status: 'active', backup: false }).lean();
-  for (const a of auths) {
-    const brandOk = !sr.brand || a.brands.some((b) => ci(sr.brand).test(b));
-    const cityOk = !sr.city || a.cities.some((c) => ci(sr.city).test(c));
-    if (brandOk && cityOk && (await Vendor.exists({ _id: a.vendorId, status: 'approved' }))) return a.vendorId;
-  }
-  return null;
-}
-
-async function verifyRequest(sr, user, patch = {}) {
-  const settings = await Setting.get();
-  ['warranty', 'priority', 'jobType'].forEach((k) => patch[k] && (sr[k] = patch[k]));
-  sr.vendorId = patch.vendorId || sr.vendorId || (await pickVendor(sr)) || undefined;
-  sr.status = 'verified';
-  await sr.save();
-  audit(user, 'sr.verify', 'ServiceRequest', sr._id, { vendorId: sr.vendorId });
-  if (sr.customerId) await notify([sr.customerId], 'Request verified', `${sr.srNumber} is verified and being assigned`, 'service');
-  if (sr.vendorId) await notifyCompany(sr.vendorId, 'New call', `${sr.srNumber} · ${sr.brand} ${sr.model || ''} (${sr.city || '—'}) is with your company`, 'new_call');
-  if (settings.autoDispatch) await dispatch.startDispatch(sr, user.id);
-  return sr;
-}
+// OEM / admin approval of a request; dispatch then broadcasts it (services/dispatch.service.js).
+const verifyRequest = (sr, user, patch) => dispatch.release(sr, user, patch);
 
 /**
  * Builds the request document from the body: product, customer, address, zone and OEM. Shared by booking and the
@@ -117,6 +97,8 @@ async function prepare(req) {
     throw new ApiError(400, 'Add a service address on the map first (Profile → Service addresses)');
   }
 
+  // OEM-based product = made by an approved OEM (its registered product, or its brand). Those wait for the OEM's
+  // approval before dispatch; products no OEM covers are dispatched straight away.
   if (req.user.role === 'oem') doc.oemId = req.user.companyId;
   else if (req.user.role === 'admin' && b.oemId) doc.oemId = b.oemId;
   else {
@@ -124,7 +106,8 @@ async function prepare(req) {
     const oem = product ? { _id: product.oemId } : await Oem.findOne({ status: 'approved', authorizedBrands: ci(doc.brand) }).lean();
     doc.oemId = oem?._id;
   }
-  if (!doc.oemId) throw new ApiError(400, `No approved OEM found for brand "${doc.brand}"`);
+  // no OEM to bill: OEM warranty cannot apply
+  if (!doc.oemId) doc.warranty = 'non_warranty';
 
   if (doc.serialNumber) {
     const since = new Date(Date.now() - (settings.pricing?.repeatVisitDays ?? 30) * 86400000);
@@ -217,10 +200,7 @@ exports.create = asyncHandler(async (req, res) => {
   }
   if (sr.customerId) await notify([sr.customerId], 'Service request raised', `${sr.srNumber} · ${sr.brand} ${sr.model || ''} — we will assign an engineer shortly`, 'service');
   if (['oem', 'admin'].includes(req.user.role)) await verifyRequest(sr, req.user);
-  else {
-    await notifyCompany(sr.oemId, 'New service request', `${sr.srNumber} · ${sr.brand} ${sr.model || ''} (${sr.city || '—'})`, 'service');
-    await notifyAdmins('New service request', `${sr.srNumber} awaiting verification`, 'service');
-  }
+  else await dispatch.route(sr, req.user);
   res.status(201).json(sr);
 });
 
@@ -343,9 +323,28 @@ exports.confirmClosure = asyncHandler(async (req, res) => {
   if (sr.status !== 'approved') throw new ApiError(409, 'Service is not ready for closure confirmation');
   sr.status = 'closed';
   sr.closedAt = new Date();
-  sr.rating = req.body.rating;
+  sr.rating = stars(req.body.rating);
   sr.feedback = req.body.feedback;
   await sr.save();
+  res.json(sr);
+});
+
+const stars = (v) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw new ApiError(400, 'Rating must be 1 to 5 stars');
+  return n;
+};
+
+/** Service company rates its own engineer's work on a finished job. */
+exports.rateEngineer = asyncHandler(async (req, res) => {
+  const sr = await ServiceRequest.findOne({ _id: req.params.id, vendorId: req.user.companyId, engineerId: { $ne: null } });
+  if (!sr) throw new ApiError(404, 'Service request not found');
+  if (!['under_review', 'approved', 'closed'].includes(sr.status)) throw new ApiError(409, 'You can rate the engineer once the job is completed');
+  sr.vendorRating = stars(req.body.rating);
+  sr.vendorFeedback = req.body.feedback;
+  sr.vendorRatedAt = new Date();
+  await sr.save();
+  audit(req.user, 'sr.rate-engineer', 'ServiceRequest', sr._id, { rating: sr.vendorRating });
   res.json(sr);
 });
 

@@ -91,6 +91,12 @@ export function useOfferRing({ enabled = true, offersPath = '/dispatch/offers' }
       if (n?.type === 'offer') refresh();
       else if (['assignment', 'new_call'].includes(n?.type)) { chime(); window.dispatchEvent(new CustomEvent('sf:jobs-changed')); }
     });
+    // someone else accepted (or the request was cancelled / reassigned): drop it from every list at once
+    socket.on('offer:closed', ({ serviceRequestId } = {}) => {
+      setOffers((list) => list.filter((o) => String(o.serviceRequestId) !== String(serviceRequestId)));
+      refresh();
+      window.dispatchEvent(new CustomEvent('sf:jobs-changed'));
+    });
     return () => { live.current = false; clearInterval(t); socket.disconnect(); };
   }, [enabled, refresh]);
 

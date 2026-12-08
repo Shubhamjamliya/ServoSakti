@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
 import { AcceptOfferDialog, PromptDialog } from '@/shared/components/Dialogs';
@@ -11,7 +11,7 @@ import { useToast } from '@/shared/context/ToastContext';
 import { fmtDateTime, labelOf, JOB_TYPES } from '@/shared/lib/format';
 
 const TABS = [
-  { value: 'incoming', label: 'Requests to us' },
+  { value: 'incoming', label: 'New requests' },
   { value: 'outsourced', label: 'Outsourced & partner jobs' },
 ];
 
@@ -21,6 +21,11 @@ function Incoming() {
   const [rejecting, setRejecting] = useState(null);
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
+  // offers taken by someone else vanish without a manual refresh
+  useEffect(() => {
+    window.addEventListener('sf:jobs-changed', bump);
+    return () => window.removeEventListener('sf:jobs-changed', bump);
+  }, []);
   return (
     <>
       <ResourcePage

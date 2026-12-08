@@ -3,7 +3,7 @@ const { Schema } = mongoose;
 const { JOB_TYPES } = require('../constants');
 
 const schema = new Schema({
-  oemId: { type: Schema.Types.ObjectId, ref: 'Oem', required: true, index: true },
+  oemId: { type: Schema.Types.ObjectId, ref: 'Oem', index: true }, // empty = platform card, for products without an OEM
   brand: { type: String, required: true },
   subtypeId: { type: Schema.Types.ObjectId, ref: 'Subtype' }, // optional: a subtype-specific card wins over the brand-wide one
   jobType: { type: String, enum: JOB_TYPES, required: true },

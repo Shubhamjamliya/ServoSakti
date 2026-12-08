@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Headset, Share2, UserCog, Wallet } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
@@ -24,12 +24,19 @@ export default function Dashboard() {
   const [rejecting, setRejecting] = useState(null);
   const v = (x, suffix = '') => (loading ? '—' : `${num(x)}${suffix}`);
   const refresh = () => { reloadOffers(); reloadRecent(); };
+  useEffect(() => {
+    const onChange = () => { reloadOffers(); reloadRecent(); };
+    window.addEventListener('sf:jobs-changed', onChange);
+    return () => window.removeEventListener('sf:jobs-changed', onChange);
+  }, [reloadOffers, reloadRecent]);
 
   return (
     <PageShell eyebrow="Service Company" title="Operations Overview" actions={<PeriodSelect value={period} onChange={setPeriod} />}>
       {offers?.total > 0 && (
         <Card className="border-amber-300 bg-amber-50/60">
-          <CardHeader><CardTitle className="flex items-center gap-2"><Share2 className="h-4 w-4" /> Partner requests waiting for you ({offers.total})</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2"><Share2 className="h-4 w-4" /> New requests waiting for you ({offers.total})</CardTitle>
+            <p className="text-xs text-neutral-600">Other companies and engineers got these too. The first to accept gets the job.</p>
+          </CardHeader>
           <CardContent className="space-y-2">
             {offers.items.map((o) => (
               <div key={o._id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white px-4 py-3 text-sm">
@@ -78,7 +85,7 @@ export default function Dashboard() {
         open={!!rejecting} onOpenChange={(o) => !o && setRejecting(null)} title={`Decline ${rejecting?.srNumber}`} label="Reason" required destructive confirmLabel="Decline"
         onConfirm={async (reason) => {
           await api(`/dispatch/offers/${rejecting._id}/reject`, { method: 'POST', body: { reason } });
-          toast.success('Declined — the platform will offer it to the next partner');
+          toast.success('Declined');
           refresh();
         }}
       />

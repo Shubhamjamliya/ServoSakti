@@ -1,5 +1,7 @@
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent } from '@/shared/components/ui/card';
 import { NativeSelect } from '@/shared/components/ui/input';
 import { cn } from '@/shared/lib/utils';
@@ -77,4 +79,94 @@ export function DataTable({ columns, rows, empty = 'No records found' }) {
       </table>
     </div>
   );
+}
+
+const pageNumbers = (page, pages) => {
+  if (pages <= 5) return Array.from({ length: pages }, (_, i) => i + 1);
+  const out = new Set([1, pages, page - 1, page, page + 1].filter((n) => n >= 1 && n <= pages));
+  const sorted = [...out].sort((a, b) => a - b);
+  return sorted.flatMap((n, i) => (i > 0 && n - sorted[i - 1] > 1 ? ['...', n] : [n]));
+};
+
+export function PaginationBar({ page, limit, total, onPageChange, onLimitChange }) {
+  const pages = Math.max(1, Math.ceil((total || 0) / limit));
+  const from = total ? (page - 1) * limit + 1 : 0;
+  const to = Math.min(total || 0, page * limit);
+  const nums = pageNumbers(page, pages);
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-neutral-200/80 pt-3 text-xs text-neutral-500 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-3">
+        <span>
+          {total > 0 ? (
+            <>Showing <strong className="text-neutral-800">{from}–{to}</strong> of <strong className="text-neutral-800">{total}</strong></>
+          ) : '0 records'}
+        </span>
+        {onLimitChange && (
+          <div className="flex items-center gap-1.5">
+            <span>Rows</span>
+            <NativeSelect
+              className="h-8 w-16 px-2 py-0 text-xs"
+              value={limit}
+              onChange={(e) => onLimitChange(Number(e.target.value))}
+              aria-label="Rows per page"
+            >
+              {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+            </NativeSelect>
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1">
+        <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => onPageChange(page - 1)} aria-label="Previous page">
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        {nums.map((n, idx) => (n === '...' ? (
+          <span key={`e-${idx}`} className="px-1.5 text-neutral-400">…</span>
+        ) : (
+          <Button
+            key={n}
+            variant={n === page ? 'default' : 'outline'}
+            size="sm"
+            className="h-8 min-w-8 px-2 text-xs"
+            onClick={() => onPageChange(n)}
+          >
+            {n}
+          </Button>
+        )))}
+        <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= pages} onClick={() => onPageChange(page + 1)} aria-label="Next page">
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Client-side search + pagination helper for non-ResourcePage DataTables. */
+export function useClientTable(rows = [], searchFn, defaultLimit = 10) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(defaultLimit);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || !searchFn) return rows;
+    return rows.filter((r) => searchFn(r, q));
+  }, [rows, query, searchFn]);
+
+  const total = filtered.length;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, pages);
+  const paged = useMemo(() => filtered.slice((safePage - 1) * limit, safePage * limit), [filtered, safePage, limit]);
+
+  return {
+    query,
+    setQuery: (v) => { setQuery(v); setPage(1); },
+    page: safePage,
+    setPage,
+    limit,
+    setLimit: (l) => { setLimit(l); setPage(1); },
+    total,
+    paged,
+  };
 }

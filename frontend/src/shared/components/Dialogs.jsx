@@ -389,7 +389,11 @@ export function AcceptOfferDialog({ offer, onClose, onDone }) {
       toast.success('Call accepted and assigned');
       onClose();
       onDone?.();
-    } catch (err) { toast.error(err.message); }
+    } catch (err) {
+      toast.error(err.message);
+      // taken by someone else / expired: close and refresh so the offer disappears
+      if (/already accepted|no longer available|expired/i.test(err.message)) { onClose(); onDone?.(); }
+    }
   };
 
   return (

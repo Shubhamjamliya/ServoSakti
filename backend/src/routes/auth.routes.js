@@ -12,6 +12,7 @@ router.post('/verify-otp', ctrl.verifyOtp);
 router.post('/register-customer', ctrl.registerCustomer);
 router.post('/register-company', ctrl.registerCompany);
 router.post('/register-engineer', ctrl.registerEngineer);
+router.get('/service-categories', ctrl.serviceCategories);
 router.get('/me', protect, ctrl.me);
 
 module.exports = router;

@@ -10,4 +10,8 @@ module.exports = {
   DISPATCH_PRIORITY: [1, 2, 3, 4],
   MIN_APPROVED_CALLS_FOR_RECHARGE: 5,
   RECHARGE_DAYS: 28,
+  // KYC documents collected at sign-up. Engineers need Aadhaar + driving licence + one of ITI certificate / experience letter.
+  ENGINEER_KYC: ['Aadhaar card', 'Driving licence', 'ITI certificate', 'Experience letter'],
+  ENGINEER_KYC_ANY_OF: ['ITI certificate', 'Experience letter'],
+  VENDOR_KYC: ['GST certificate', 'PAN card', 'Company registration', 'Address proof', 'Authorization letter'],
 };

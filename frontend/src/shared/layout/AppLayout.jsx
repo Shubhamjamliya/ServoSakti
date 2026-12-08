@@ -46,7 +46,7 @@ export default function AppLayout({ panel: key }) {
       <div className={`flex min-h-0 min-w-0 flex-1 flex-col transition-all duration-300 ease-in-out ${collapsed ? 'lg:ml-20' : 'lg:ml-80'}`}>
         <AppNavbar onMenuClick={() => setSidebarOpen((v) => !v)} menu={menu} panel={panel} />
         <main className="min-h-0 w-full max-w-full flex-1 overflow-y-auto overflow-x-hidden">
-          {key === 'vendor' && <OfferRingBanner to="/vendor/outside-requests" label="New partner request" />}
+          {key === 'vendor' && <OfferRingBanner to="/vendor/outside-requests" label="New service request" />}
           <Outlet />
         </main>
       </div>

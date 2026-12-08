@@ -20,7 +20,7 @@ export default function OfferRingBanner({ to, floating = false, label = 'New job
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[13.5px] font-bold">{waiting.length > 1 ? `${waiting.length} ${label.toLowerCase()}s` : label}: {waiting[0].srNumber}</p>
-        <p className="truncate text-[11.5px]">{unlocked ? 'Accept or decline before it moves to someone else' : 'Tap anywhere to turn the ring sound on'}</p>
+        <p className="truncate text-[11.5px]">{unlocked ? 'Others got it too — the first to accept gets the job' : 'Tap anywhere to turn the ring sound on'}</p>
       </div>
       <Link to={to} className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-[12px] font-bold text-white">Open</Link>
       <button type="button" onClick={silence} aria-label="Silence" className="shrink-0 rounded-lg p-1.5 text-amber-800 hover:bg-amber-100"><VolumeX className="h-4 w-4" /></button>

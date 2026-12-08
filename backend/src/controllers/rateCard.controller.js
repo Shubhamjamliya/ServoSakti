@@ -2,7 +2,7 @@ const RateCard = require('../models/RateCard');
 const { ApiError, asyncHandler, paginate } = require('../utils/helpers');
 const { audit } = require('../services/realtime');
 
-// Each OEM owns its rate cards; there is deliberately no universal rate card.
+// Each OEM owns its rate cards. Admin-made cards without an OEM pay for jobs on products no OEM covers.
 const scope = (req) => (req.user.role === 'admin' ? {} : { oemId: req.user.companyId });
 const FIELDS = ['brand', 'subtypeId', 'jobType', 'warranty', 'distanceSlabs', 'vendorPayout', 'engineerPayout', 'independentEngineerPayout', 'platformFee', 'active'];
 // empty optional fields from the form mean "not set"
@@ -15,8 +15,8 @@ exports.list = asyncHandler(async (req, res) => {
 });
 
 exports.create = asyncHandler(async (req, res) => {
-  const oemId = req.user.role === 'admin' ? req.body.oemId : req.user.companyId;
-  if (!oemId) throw new ApiError(400, 'oemId is required');
+  const oemId = req.user.role === 'admin' ? req.body.oemId || undefined : req.user.companyId;
+  if (!oemId && req.user.role !== 'admin') throw new ApiError(400, 'oemId is required');
   const card = await RateCard.create({ ...pick(req.body), oemId });
   audit(req.user, 'ratecard.create', 'RateCard', card._id);
   res.status(201).json(card);

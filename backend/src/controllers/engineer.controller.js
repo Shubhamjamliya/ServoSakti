@@ -4,9 +4,13 @@ const { phoneTaken } = require('../models/accounts');
 const ServiceRequest = require('../models/ServiceRequest');
 const Payout = require('../models/Payout');
 const DayLog = require('../models/DayLog');
+const Setting = require('../models/Setting');
+const DispatchLog = require('../models/DispatchLog');
+const EngineerHold = require('../models/EngineerHold');
+const holds = require('../services/hold.service');
 const { ApiError, asyncHandler, paginate, istDate } = require('../utils/helpers');
 const { cashHeld } = require('../services/payment.service');
-const { notify, notifyAdmins, audit } = require('../services/realtime');
+const { notify, notifyAdmins, notifyCompany, audit } = require('../services/realtime');
 
 const scope = (req) => (req.user.role === 'admin' ? {} : { companyId: req.user.companyId });
 const EDITABLE = ['name', 'skills', 'certifications', 'city', 'serviceTerritories', 'available', 'active', 'kyc', 'serviceZones'];
@@ -16,16 +20,48 @@ exports.list = asyncHandler(async (req, res) => {
   const data = await paginate(Engineer, scope(req), req, { search: ['name', 'phone', 'city'], filters: ['status', 'engineerType', 'companyId'], populate: { path: 'companyId', select: 'legalName' } });
   // live status for tracking: today's Day Start and calls currently open
   const ids = data.items.map((e) => e._id);
-  const [days, cash, open] = await Promise.all([
+  const avg = (sum, n) => (n ? Math.round((sum / n) * 10) / 10 : null);
+  const [days, cash, open, jobs, pay, settings, heldHolds] = await Promise.all([
     DayLog.find({ engineerId: { $in: ids }, date: istDate() }).lean(),
     cashHeld(ids), // customer cash collected on site and not yet deposited
     ServiceRequest.aggregate([{ $match: { engineerId: { $in: ids }, status: { $in: ['assigned', 'in_progress', 'under_review'] } } }, { $group: { _id: '$engineerId', n: { $sum: 1 } } }]),
+    // completed jobs, lifetime cash collected, and the two ratings (customer per job, service company per job)
+    ServiceRequest.aggregate([
+      { $match: { engineerId: { $in: ids } } },
+      { $group: {
+        _id: '$engineerId',
+        completed: { $sum: { $cond: [{ $in: ['$status', ['approved', 'closed']] }, 1, 0] } },
+        cashCollected: { $sum: { $ifNull: ['$cashCollected', 0] } },
+        customerSum: { $sum: { $ifNull: ['$rating', 0] } }, customerN: { $sum: { $cond: [{ $gt: ['$rating', 0] }, 1, 0] } },
+        vendorSum: { $sum: { $ifNull: ['$vendorRating', 0] } }, vendorN: { $sum: { $cond: [{ $gt: ['$vendorRating', 0] }, 1, 0] } },
+      } },
+    ]),
+    Payout.aggregate([
+      { $match: { engineerId: { $in: ids } } },
+      { $group: { _id: '$engineerId', earned: { $sum: { $cond: [{ $eq: ['$approval', 'approved'] }, '$engineerAmount', 0] } }, pending: { $sum: { $cond: [{ $ne: ['$approval', 'approved'] }, { $ifNull: ['$engineerAmount', 0] }, 0] } } } },
+    ]),
+    Setting.get(),
+    holds.heldMap(ids), // urgent-job holds paid and not yet returned
   ]);
+  const cashLimit = settings.pricing?.cashLimit || 0;
   const dayMap = new Map(days.map((d) => [String(d.engineerId), d]));
   const openMap = new Map(open.map((o) => [String(o._id), o.n]));
+  const jobMap = new Map(jobs.map((j) => [String(j._id), j]));
+  const payMap = new Map(pay.map((p) => [String(p._id), p]));
   data.items = data.items.map((e) => {
-    const day = dayMap.get(String(e._id));
-    return { ...e, companyName: e.companyId?.legalName, companyId: e.companyId?._id, dayStatus: !day ? 'Not started' : day.closedAt ? 'Closed' : 'Started', dayStartedAt: day?.startedAt, openCalls: openMap.get(String(e._id)) || 0, cashHeld: cash.get(String(e._id)) || 0 };
+    const id = String(e._id);
+    const day = dayMap.get(id);
+    const j = jobMap.get(id) || {};
+    const held = cash.get(id) || 0;
+    return {
+      ...e, companyName: e.companyId?.legalName, companyId: e.companyId?._id, dayStatus: !day ? 'Not started' : day.closedAt ? 'Closed' : 'Started', dayStartedAt: day?.startedAt, openCalls: openMap.get(id) || 0,
+      cashHeld: held, cashLimit, overCashLimit: !!cashLimit && held > cashLimit,
+      holdAmount: heldHolds.get(id)?.amount || 0, holdCount: heldHolds.get(id)?.count || 0,
+      completedCalls: j.completed || 0, cashCollected: j.cashCollected || 0,
+      earnings: payMap.get(id)?.earned || 0, pendingEarnings: payMap.get(id)?.pending || 0,
+      customerRating: avg(j.customerSum, j.customerN), customerRatings: j.customerN || 0,
+      vendorRating: avg(j.vendorSum, j.vendorN), vendorRatings: j.vendorN || 0,
+    };
   });
   res.json(data);
 });
@@ -54,12 +90,44 @@ exports.update = asyncHandler(async (req, res) => {
 
 exports.setStatus = asyncHandler(async (req, res) => {
   const { status, reason } = req.body;
-  if (!['pending', 'approved', 'suspended', 'rejected'].includes(status)) throw new ApiError(400, 'Invalid status');
+  if (!['pending', 'approved', 'suspended', 'rejected', 'banned'].includes(status)) throw new ApiError(400, 'Invalid status');
+  if (status === 'banned' && !reason) throw new ApiError(400, 'Give a reason for the ban');
+  const before = await Engineer.findById(req.params.id).select('status').lean();
+  if (!before) throw new ApiError(404, 'Engineer not found');
   const eng = await Engineer.findByIdAndUpdate(req.params.id, { status, statusReason: reason }, { new: true });
-  if (!eng) throw new ApiError(404, 'Engineer not found');
-  audit(req.user, `engineer.${status}`, 'Engineer', eng._id, { reason });
-  notify([eng._id], `Profile ${status}`, reason || `Your engineer profile is now ${status}`, 'approval');
+  // a banned engineer is logged out at once (auth re-checks the status) and loses any offers still waiting for them
+  if (status === 'banned') {
+    await DispatchLog.updateMany({ candidateEngineerId: eng._id, outcome: 'pending' }, { outcome: 'override', reason: 'Engineer banned', respondedAt: new Date() });
+  }
+  const unbanned = before.status === 'banned' && status === 'approved';
+  const action = unbanned ? 'unbanned' : status;
+  audit(req.user, `engineer.${action}`, 'Engineer', eng._id, { reason });
+  notify([eng._id], unbanned ? 'Profile restored' : `Profile ${status}`, reason || (unbanned ? 'Your ban was lifted. You can log in and take jobs again.' : `Your engineer profile is now ${status}`), 'approval');
+  if (eng.companyId && (status === 'banned' || unbanned)) {
+    notifyCompany(eng.companyId, unbanned ? 'Engineer unbanned' : 'Engineer banned', `${eng.name} was ${action} by the admin${reason ? `: ${reason}` : ''}`, 'approval');
+  }
   res.json(eng);
+});
+
+/** Urgent-job holds (admin): what each engineer paid and whether it was returned. */
+exports.holds = asyncHandler(async (req, res) => {
+  const filter = req.query.engineerId ? { engineerId: req.query.engineerId } : {};
+  res.json(await paginate(EngineerHold, filter, req, { search: ['srNumber', 'engineerName'], filters: ['status'], sort: { createdAt: -1 } }));
+});
+
+/** The engineer's own urgent-job holds (paid ones only) and how much is still waiting to come back. */
+exports.myHolds = asyncHandler(async (req, res) => {
+  const items = await EngineerHold.find({ engineerId: req.engineer._id, status: { $in: ['held', 'returned'] } })
+    .select('srNumber amount status won paidAt returnedAt returnNote').sort({ paidAt: -1 }).limit(100).lean();
+  const sum = (s) => items.filter((h) => h.status === s).reduce((a, h) => a + h.amount, 0);
+  res.json({ items, total: items.length, held: sum('held'), returned: sum('returned') });
+});
+
+/** Admin paid a hold back outside the app: mark it returned (no money moves here). */
+exports.returnHold = asyncHandler(async (req, res) => {
+  const hold = await holds.markReturned(req.params.holdId, req.user, req.body.note);
+  notify([hold.engineerId], 'Hold returned', `Your ₹${hold.amount} hold for ${hold.srNumber} was returned`, 'wallet');
+  res.json(hold);
 });
 
 /** Vendor owner / admin view of one engineer's performance. */

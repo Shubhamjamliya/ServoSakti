@@ -9,6 +9,7 @@ import { AUTH_ROLES } from '@/shared/constants/authRoles';
 import Register from './Register';
 import AdminLogin from '@/modules/admin/pages/AdminLogin';
 import OemLogin from '@/modules/oem/pages/OemLogin';
+import VendorLogin from '@/modules/vendor/pages/VendorLogin';
 import CustomerLogin from '@/modules/customer/pages/CustomerLogin';
 import EngineerLogin from '@/modules/engineer/pages/EngineerLogin';
 import { api } from '@/shared/lib/api';
@@ -65,6 +66,9 @@ export default function Login({ portal }) {
   }
   if (portal === 'oem') {
     return <OemLogin />;
+  }
+  if (portal === 'vendor') {
+    return <VendorLogin />;
   }
   if (portal === 'customer') {
     return <CustomerLogin />;

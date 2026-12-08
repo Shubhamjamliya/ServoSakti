@@ -46,3 +46,13 @@ export async function uploadFiles(files) {
   if (!res.ok) throw new Error(data.message || 'Upload failed');
   return data.urls;
 }
+
+/** Uploads KYC files during onboarding, authorised by the phone-verification (signup) token instead of a session. */
+export async function uploadSignupFiles(files, signupToken) {
+  const form = new FormData();
+  [...files].forEach((f) => form.append('files', f));
+  const res = await fetch(`${BASE}/uploads/signup`, { method: 'POST', headers: { 'X-Signup-Token': signupToken || '' }, body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Upload failed');
+  return data.urls;
+}

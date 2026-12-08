@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Banknote, CheckCircle2, Clock, Gift, IndianRupee, Landmark, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Banknote, CheckCircle2, Clock, Gift, IndianRupee, Landmark, ShieldCheck, Wallet } from 'lucide-react';
 import { Empty, Field, Panel, Screen, Section, StatusPill, primaryBtn, secondaryBtn } from '@/shared/components/Mobile';
 import { Input, NativeSelect } from '@/shared/components/ui/input';
 import { api } from '@/shared/lib/api';
@@ -127,6 +127,44 @@ function WalletBox() {
   );
 }
 
+/** Urgent-job holds the engineer paid: what the admin still owes back and what was already returned. */
+function HoldsBox() {
+  const { data } = useApi('/engineers/me/holds');
+  if (!data?.total) return null; // nothing paid yet: keep the screen clean
+  return (
+    <Section title="Urgent job holds">
+      <Panel className="space-y-3">
+        <div className="grid grid-cols-2 gap-2 text-center">
+          <div><p className="text-[10.5px] font-semibold uppercase text-[#5d667a]">To be returned</p><p className="text-[16px] font-extrabold text-amber-700">{inr(data.held)}</p></div>
+          <div><p className="text-[10.5px] font-semibold uppercase text-[#5d667a]">Returned</p><p className="text-[16px] font-extrabold text-emerald-700">{inr(data.returned)}</p></div>
+        </div>
+        {data.held > 0 && (
+          <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            The admin pays holds back to your bank / UPI and marks them returned here. Keep your bank details up to date in the Wallet.
+          </p>
+        )}
+        <div className="space-y-1">
+          {data.items.map((h) => (
+            <div key={h._id} className="flex items-center justify-between gap-2 border-b border-[#f0f3f8] py-2 text-[12.5px] last:border-0">
+              <div className="min-w-0">
+                <p className="font-semibold text-[#0b1324]">{h.srNumber} · {inr(h.amount)}</p>
+                <p className="text-[10.5px] text-[#8a93a5]">
+                  Paid {fmtDate(h.paidAt)}{h.won ? '' : ' · someone else got the job'}
+                  {h.status === 'returned' && ` · returned ${fmtDate(h.returnedAt)}${h.returnNote ? ` (${h.returnNote})` : ''}`}
+                </p>
+              </div>
+              <span className={cn('shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold', h.status === 'returned' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
+                {h.status === 'returned' ? 'Returned' : 'Held'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </Panel>
+    </Section>
+  );
+}
+
 export default function Earnings() {
   const { data: pay, loading } = useApi('/settlements/payouts?limit=100');
   const { data: inc } = useApi('/settlements/incentives');
@@ -160,6 +198,8 @@ export default function Earnings() {
       </div>
 
       <WalletBox />
+
+      <HoldsBox />
 
       <Section title="Monthly incentive">
         {thisMonth ? (

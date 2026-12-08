@@ -1,5 +1,6 @@
 const path = require('path');
 const multer = require('multer');
+const jwt = require('jsonwebtoken');
 const { ApiError, asyncHandler } = require('../utils/helpers');
 const { uploadImageBuffer, uploadFileBuffer, uploadRoot } = require('../services/storage.service');
 
@@ -26,4 +27,12 @@ exports.handler = asyncHandler(async (req, res) => {
   const stored = await Promise.all((req.files || []).map((f) => storeFile(f)));
   res.status(201).json({ urls: stored.map((s) => s.url), files: stored });
 });
+/** Lets a phone-verified applicant (engineer / service company) upload KYC before an account exists. */
+exports.signupGuard = (req, res, next) => {
+  try {
+    const t = jwt.verify(req.get('x-signup-token') || '', process.env.JWT_SECRET);
+    if (t.purpose === 'signup' && ['engineer', 'vendor_owner'].includes(t.role)) return next();
+  } catch { /* fall through */ }
+  next(new ApiError(401, 'Phone verification expired. Please log in again.'));
+};
 exports.dir = uploadRoot;

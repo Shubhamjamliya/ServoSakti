@@ -12,6 +12,7 @@ router.get('/:id', ctrl.get);
 router.patch('/:id/verify', allow('admin', 'oem'), ctrl.verify);
 router.patch('/:id/cancel', allow('admin', 'oem', 'customer'), ctrl.cancel);
 router.post('/:id/confirm-closure', allow('customer'), ctrl.confirmClosure);
+router.post('/:id/rate-engineer', allow('vendor_owner'), ctrl.rateEngineer);
 router.post('/:id/pay', allow('customer'), ctrl.pay);
 router.get('/:id/invoice', ctrl.invoice);
 router.post('/:id/quote', allow('customer'), ctrl.respondQuote);

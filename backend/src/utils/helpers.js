@@ -39,6 +39,12 @@ async function paginate(Model, filter, req, { search = [], filters = [], populat
   const limit = Math.min(500, Number(req.query.limit) || 100);
   const f = { ...filter };
   for (const k of filters) if (req.query[k] && req.query[k] !== 'all') f[k] = req.query[k];
+  if (req.query.from || req.query.to) {
+    const range = { ...(f.createdAt || {}) };
+    if (req.query.from) range.$gte = new Date(`${req.query.from}T00:00:00.000+05:30`);
+    if (req.query.to) range.$lte = new Date(`${req.query.to}T23:59:59.999+05:30`);
+    f.createdAt = range;
+  }
   const q = String(req.query.q || '').trim();
   if (q && search.length) f.$and = [...(f.$and || []), { $or: search.map((k) => ({ [k]: new RegExp(escapeRegex(q), 'i') })) }];
   let query = Model.find(f).sort(sort).skip((page - 1) * limit).limit(limit);

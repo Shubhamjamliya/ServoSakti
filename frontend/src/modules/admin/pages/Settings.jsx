@@ -89,6 +89,7 @@ function PricingSettings({ p, onChange }) {
           <Num label="No-show: wait at least (min)" value={p.noShowWaitMinutes} onChange={(v) => set('noShowWaitMinutes', v)} />
           <Num label="Engineer late after (min) → free cancel" value={p.lateArrivalMinutes} onChange={(v) => set('lateArrivalMinutes', v)} />
           <Num label="Cash limit per engineer (₹)" value={p.cashLimit} onChange={(v) => set('cashLimit', v)} />
+          <Num label="Urgent job hold (₹, paid by the engineer to accept; 0 = off)" value={p.urgentHoldAmount} onChange={(v) => set('urgentHoldAmount', v)} />
           <div className="col-span-2">
             <YesNo label="Customers can report a problem after a visit" value={p.disputesEnabled} onChange={(v) => set('disputesEnabled', v)} yes="On — within the window below" no="Off — the button is hidden" />
           </div>
@@ -145,7 +146,7 @@ export default function Settings() {
           <Card>
             <CardHeader><CardTitle>Dispatch</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <Num label="Acceptance window (minutes)" value={s.acceptanceWindowMinutes} onChange={(v) => set('acceptanceWindowMinutes', v)} hint="Default 10 — subject to client approval. Expired offers move to the next candidate automatically." confirm />
+              <Num label="Acceptance window (minutes)" value={s.acceptanceWindowMinutes} onChange={(v) => set('acceptanceWindowMinutes', v)} hint="Default 10. A request is offered to every matching service company and independent engineer at once; if nobody accepts within this time it goes to Dispatch as unassigned." confirm />
               <Num label="Maximum service radius (km)" value={s.maxRadiusKm} onChange={(v) => set('maxRadiusKm', v)} hint="Engineers farther than this from the site are skipped." />
               <Num label="Maximum open calls per engineer" value={s.maxEngineerLoad} onChange={(v) => set('maxEngineerLoad', v)} />
               <div className="space-y-1.5">

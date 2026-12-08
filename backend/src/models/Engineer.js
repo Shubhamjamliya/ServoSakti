@@ -12,7 +12,8 @@ const schema = new Schema({
   city: String, serviceTerritories: [String], serviceZones: [{ type: Schema.Types.ObjectId, ref: 'Zone' }],
   available: { type: Boolean, default: true }, active: { type: Boolean, default: true },
   fcmTokens: [{ type: String, select: false }],
-  status: { type: String, enum: ['pending', 'approved', 'suspended', 'rejected'], default: 'pending' },
+  // banned: blocked by the admin (no login, no jobs) until unbanned
+  status: { type: String, enum: ['pending', 'approved', 'suspended', 'rejected', 'banned'], default: 'pending' },
   statusReason: String,
   kyc: [{ docType: String, url: String }],
   location: { lat: Number, lng: Number, at: Date },

@@ -10,6 +10,7 @@ import { useToast } from '@/shared/context/ToastContext';
 import { humanize } from '@/shared/lib/format';
 import { inr } from '@/shared/lib/utils';
 import { ChangesBadge, ChangesDialog } from '@/shared/components/EngineerChanges';
+import Stars from '@/shared/components/Stars';
 
 function PerformanceDialog({ engineer, onClose }) {
   const { data } = useApi(engineer ? `/engineers/${engineer._id}/performance` : null);
@@ -20,6 +21,8 @@ function PerformanceDialog({ engineer, onClose }) {
     ['Approved / closed', (by.approved || 0) + (by.closed || 0)],
     ['In progress', (by.assigned || 0) + (by.in_progress || 0) + (by.under_review || 0)],
     ['Total earnings', data ? inr(data.earnings) : '—'],
+    ['Customer rating', engineer?.customerRating == null ? 'No ratings yet' : `${engineer.customerRating} / 5 (${engineer.customerRatings})`],
+    ['Your rating', engineer?.vendorRating == null ? 'Not rated yet' : `${engineer.vendorRating} / 5 (${engineer.vendorRatings})`],
   ];
   return (
     <Dialog open={!!engineer} onOpenChange={(o) => !o && onClose()}>
@@ -65,6 +68,10 @@ export default function Engineers() {
           { key: 'city', label: 'City' },
           { key: 'skills', label: 'Skills', render: (r) => (r.skills || []).join(', ') || '—' },
           { key: 'certifications', label: 'Brand certifications', render: (r) => (r.certifications || []).map((c) => c.brand).join(', ') || '—', csv: (r) => (r.certifications || []).map((c) => c.brand).join('; ') },
+          { key: 'completedCalls', label: 'Jobs done' },
+          { key: 'customerRating', label: 'Customer rating', render: (r) => <Stars avg={r.customerRating} n={r.customerRatings} />, csv: (r) => r.customerRating ?? '' },
+          { key: 'vendorRating', label: 'Your rating', render: (r) => <Stars avg={r.vendorRating} n={r.vendorRatings} />, csv: (r) => r.vendorRating ?? '' },
+          { key: 'cashHeld', label: 'Cash in hand', render: (r) => <span className={r.overCashLimit ? 'font-semibold text-red-600' : ''}>{inr(r.cashHeld)}</span>, csv: (r) => r.cashHeld },
           { key: 'active', label: 'Active', render: (r) => <Badge tone={r.active ? 'green' : 'gray'}>{r.active ? 'Active' : 'Inactive'}</Badge> },
           { key: 'status', label: 'Approval', render: (r) => <span className="flex flex-col items-start gap-1"><Badge>{humanize(r.status)}</Badge><ChangesBadge row={r} /></span> },
         ]}

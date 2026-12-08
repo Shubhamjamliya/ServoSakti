@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BadgeCheck, Bell, Briefcase, Building2, Camera, CheckCircle2, ChevronRight, Clock, Edit2, Lock, LogOut, Mail, MapPin, Phone, Plus, Trash2, Upload, Wallet, Wrench, X } from 'lucide-react';
+import { BadgeCheck, Bell, Briefcase, Building2, Camera, CheckCircle2, ChevronRight, Clock, Edit2, Lock, LogOut, Mail, MapPin, Phone, Plus, Smartphone, Trash2, Upload, Wallet, Wrench, X } from 'lucide-react';
 import { Field, Panel, Screen, Section, primaryBtn, secondaryBtn } from '@/shared/components/Mobile';
 import { Input, Textarea } from '@/shared/components/ui/input';
 import ZonePicker, { saveCoverage } from '@/shared/components/ZonePicker';
@@ -154,6 +154,34 @@ function EditProfile({ e, onDone, onCancel }) {
   );
 }
 
+// The recharge pop-up shows once a day when the engineer opens Profile (remembered on this device only).
+const PROMO_KEY = 'sf:recharge-promo-seen';
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const promoSeenToday = () => { try { return localStorage.getItem(PROMO_KEY) === today(); } catch { return false; } };
+const markPromoSeen = () => { try { localStorage.setItem(PROMO_KEY, today()); } catch { /* storage blocked: it just shows again */ } };
+
+function RechargePromo({ open, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="promo-title" onClick={onClose}>
+      <div className="sf-rise relative w-full max-w-[380px] overflow-hidden rounded-3xl bg-white text-center shadow-2xl" onClick={(ev) => ev.stopPropagation()}>
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 rounded-full bg-white/80 p-1.5 text-[#5d667a] hover:bg-white"><X className="h-4 w-4" /></button>
+        <div className="bg-gradient-to-br from-[#1456d8] to-[#3b82f6] px-6 pb-6 pt-8 text-white">
+          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white/15"><Smartphone className="h-9 w-9" /></span>
+          <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.18em] text-white/80">Monthly reward</p>
+          <h2 id="promo-title" className="mt-1 text-[22px] font-extrabold leading-tight">1 month mobile recharge FREE</h2>
+        </div>
+        <div className="space-y-4 px-6 py-5">
+          <p className="text-[14px] font-semibold leading-snug text-[#0b1324]">Complete all the requests you have accepted and get one month of mobile recharge free!</p>
+          {open > 0
+            ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] font-semibold text-amber-800">You have {open} accepted {open === 1 ? 'job' : 'jobs'} to complete.</p>
+            : <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-700">All caught up. Keep accepting and completing jobs!</p>}
+          <button type="button" onClick={onClose} className={primaryBtn}>Got it</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Profile() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
@@ -163,6 +191,8 @@ export default function Profile() {
   const { data: jobs } = useApi('/service-requests?limit=100');
   const { data: pay } = useApi('/settlements/payouts?limit=200');
   const [editing, setEditing] = useState(false);
+  const [promo, setPromo] = useState(() => !promoSeenToday());
+  const closePromo = () => { markPromoSeen(); setPromo(false); };
 
   if (!e) {
     return (
@@ -188,6 +218,7 @@ export default function Profile() {
 
   return (
     <div className="w-full max-w-full space-y-4 overflow-hidden">
+      {promo && approved && jobs && <RechargePromo open={open} onClose={closePromo} />}
       {/* User card */}
       <Panel className="flex items-center gap-3.5">
         <Avatar e={e} />

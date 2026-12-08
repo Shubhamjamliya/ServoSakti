@@ -7,6 +7,7 @@ import { Input, NativeSelect } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { PageShell } from '@/shared/components/PageShell';
 import ZonePicker, { saveCoverage } from '@/shared/components/ZonePicker';
+import CategoryPicker from '@/shared/components/CategoryPicker';
 import { api, uploadFiles } from '@/shared/lib/api';
 import { useApi } from '@/shared/lib/useApi';
 import { useToast } from '@/shared/context/ToastContext';
@@ -26,13 +27,14 @@ export default function Profile() {
   const co = data?.company;
 
   useEffect(() => {
-    if (co) setF({ legalName: co.legalName || '', address: co.address || '', city: co.city || '', phone: co.phone || '', email: co.email || '', gstin: co.gstin || '', serviceAreas: csv(co.serviceAreas), authorizedBrands: csv(co.authorizedBrands), isBackup: !!co.isBackup });
+    if (co) setF({ legalName: co.legalName || '', address: co.address || '', city: co.city || '', phone: co.phone || '', email: co.email || '', gstin: co.gstin || '', serviceAreas: csv(co.serviceAreas), serviceCategories: co.serviceCategories || [], authorizedBrands: csv(co.authorizedBrands), isBackup: !!co.isBackup });
   }, [co]);
 
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
 
   const save = async (e) => {
     e.preventDefault();
+    if (!f.serviceCategories.length) { toast.error('Choose at least one service category'); return; }
     setSaving(true);
     try {
       await api('/companies/me', { method: 'PATCH', body: { ...f, serviceAreas: list(f.serviceAreas), authorizedBrands: list(f.authorizedBrands) } });
@@ -69,6 +71,11 @@ export default function Profile() {
               <div className="space-y-1.5"><Label htmlFor="e">Email</Label><Input id="e" type="email" value={f.email} onChange={set('email')} /></div>
               <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="s">Service areas (cities, comma separated)</Label><Input id="s" value={f.serviceAreas} onChange={set('serviceAreas')} /></div>
               <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="b">Brands you are certified for</Label><Input id="b" value={f.authorizedBrands} onChange={set('authorizedBrands')} /></div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Service categories</Label>
+                <p className="text-xs text-neutral-500">New customer requests are offered to you for products in these categories.</p>
+                <CategoryPicker value={f.serviceCategories} onChange={(v) => setF((s) => ({ ...s, serviceCategories: v }))} />
+              </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="bk">Backup / emergency coverage</Label>
                 <NativeSelect id="bk" value={String(f.isBackup)} onChange={(e) => setF((s) => ({ ...s, isBackup: e.target.value === 'true' }))}>

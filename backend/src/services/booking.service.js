@@ -10,6 +10,7 @@ const { billForState, stateOf, resolveCoverage, money } = require('./pricing.ser
 const payments = require('./payment.service');
 const coupons = require('./coupon.service');
 const settlement = require('./settlement.service');
+const dispatch = require('./dispatch.service');
 const { notify, notifyAdmins, notifyCompany, audit } = require('./realtime');
 
 /**
@@ -24,9 +25,9 @@ const OPEN_BEFORE_VISIT = ['pending_payment', 'created', 'verified', 'offered', 
 async function confirmBooking(sr) {
   sr.status = 'created';
   await sr.save();
-  await notifyCompany(sr.oemId, 'New service request', `${sr.srNumber} · ${sr.brand} ${sr.model || ''} (${sr.city || '—'})`, 'service');
-  await notifyAdmins('New service request', `${sr.srNumber} awaiting verification`, 'service');
   if (sr.customerId) await notify([sr.customerId], 'Booking confirmed', `${sr.srNumber}: payment received, we will assign an engineer shortly`, 'service');
+  // OEM products wait for the OEM's approval; the rest are dispatched now
+  await dispatch.route(sr, { id: sr.customerId, role: 'customer' });
   return sr;
 }
 
@@ -178,7 +179,7 @@ async function cancelBooking(sr, user, reason) {
   }
   await sr.save();
   await Payment.updateMany({ serviceRequestId: sr._id, status: 'created' }, { status: 'expired' });
-  await DispatchLog.updateMany({ serviceRequestId: sr._id, outcome: 'pending' }, { outcome: 'rejected', reason: 'Request cancelled' });
+  await dispatch.closeOffers(sr._id, 'Request cancelled');
   await coupons.release(sr._id); // cancelled before the visit: the coupon use goes back
   if (fee > 0 && sr.engineerId) {
     const engineerAmount = money((fee * (pricing.cancellationEngineerShare || 0)) / 100);

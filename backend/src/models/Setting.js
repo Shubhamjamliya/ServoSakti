@@ -66,6 +66,7 @@ const schema = new Schema({
     noShowUnderCoverage: { type: Boolean, default: true }, // charge the visit even under warranty/AMC/CMC
     lateArrivalMinutes: { type: Number, default: 60 },
     cashLimit: { type: Number, default: 10000 }, // engineers holding more cash than this get no new jobs
+    urgentHoldAmount: { type: Number, default: 100 }, // ₹ an engineer pays (Razorpay) before accepting an urgent job; 0 = off
     disputesEnabled: { type: Boolean, default: true }, // customers can report a problem after a visit
     independentEngineers: { type: Boolean, default: true }, // engineers without a service company: self sign-up + new jobs
     disputeWindowDays: { type: Number, default: 7 },

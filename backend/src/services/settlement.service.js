@@ -17,7 +17,8 @@ const { notify } = require('./realtime');
 async function findRateCard(sr) {
   const wanted = sr.coverage && sr.coverage !== 'none' ? sr.coverage : sr.warranty;
   const order = ['amc', 'cmc'].includes(wanted) ? [wanted, 'non_warranty'] : [wanted];
-  const cards = await RateCard.find({ oemId: sr.oemId, brand: ci(sr.brand || ''), jobType: sr.jobType, warranty: { $in: order }, active: true }).lean();
+  // jobs without an OEM use the platform cards (no oemId); `null` matches those, never another OEM's cards
+  const cards = await RateCard.find({ oemId: sr.oemId || null, brand: ci(sr.brand || ''), jobType: sr.jobType, warranty: { $in: order }, active: true }).lean();
   for (const w of order) {
     const card = cards.find((c) => c.warranty === w && sr.subtypeId && String(c.subtypeId) === String(sr.subtypeId)) || cards.find((c) => c.warranty === w && !c.subtypeId);
     if (card) return card;

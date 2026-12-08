@@ -9,7 +9,7 @@ import { BRAND } from '../constants/sidebarMenus.js';
 import { cn } from '../lib/utils.js';
 import { MOBILE_THEME } from './mobileTheme.js';
 import { DutyProvider, DutyToggle } from '../../modules/engineer/duty.jsx';
-import OfferRingBanner from '../components/OfferRingBanner.jsx';
+import OfferPopup from '../../modules/engineer/components/OfferPopup.jsx';
 
 const NAV = [
   { to: 'home', label: 'Home', icon: House },
@@ -61,7 +61,8 @@ export default function EngineerLayout() {
         </header>
 
         <main className="flex-1 px-4 pb-24 pt-2"><Outlet /></main>
-        <OfferRingBanner to="/engineer/home" floating />
+        {/* any job offer (assigned by admin / company, or a new request) pops up with accept / reject and a timer */}
+        <OfferPopup />
 
         <nav className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-[#e6ebf3] bg-white pb-[env(safe-area-inset-bottom)]">
           <div className="grid h-16 grid-cols-4">

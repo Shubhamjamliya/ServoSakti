@@ -11,9 +11,12 @@ export default function ServiceRequests() {
         eyebrow="Operations"
         title="Service Requests"
         endpoint="/service-requests"
-        filterKey="status"
-        filterLabel="All statuses"
-        filterOptions={SR_STATUSES}
+        filters={[
+          { key: 'status', label: 'All statuses', options: SR_STATUSES },
+          { key: 'priority', label: 'All priorities', options: PRIORITIES },
+          { key: 'jobType', label: 'All job types', options: JOB_TYPES },
+          { key: 'warranty', label: 'All coverage', options: WARRANTY_TYPES },
+        ]}
         columns={[...srColumns(Badge), { key: 'oemName', label: 'OEM' }]}
         rowActions={tools.actions}
         refreshKey={tools.version}

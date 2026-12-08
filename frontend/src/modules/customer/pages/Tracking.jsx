@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { CalendarDays, ChevronDown, ClipboardList, KeyRound, MapPin, Star, Wrench } from 'lucide-react';
+import { CalendarDays, ChevronDown, ClipboardList, KeyRound, MapPin, ShieldAlert, Star, Wrench } from 'lucide-react';
 import { api } from '@/shared/lib/api';
 import { BackButton } from '@/shared/components/Mobile';
 import { useApi } from '@/shared/lib/useApi';
@@ -217,7 +217,25 @@ export default function Tracking() {
           <p className="mt-2 text-[13px] text-[#5d667a]">No active requests to track.</p>
         </div>
       )}
+      {active.length > 0 && <StayInAppWarning />}
       {active.map((r) => <TrackCard key={r._id} r={r} onChange={reload} open={r._id === expanded} onToggle={() => setOpenId(r._id === expanded ? '' : r._id)} />)}
+    </div>
+  );
+}
+
+/** Customers are told plainly what they lose if the engineer does the job (or takes money) outside the app. */
+function StayInAppWarning() {
+  return (
+    <div role="alert" className="flex gap-3 rounded-[18px] border border-red-200 bg-red-50 p-3.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600"><ShieldAlert className="h-5 w-5" /></span>
+      <div className="min-w-0 space-y-1">
+        <p className="text-[13.5px] font-bold text-red-800">Important: keep your service inside the app</p>
+        <p className="text-[12.5px] leading-snug text-red-800/90">
+          If you get this work done outside the app, or pay the engineer directly instead of through the app, we cannot protect you. You will lose the
+          <b> 7-day service warranty</b>, refunds and complaint support, and we take no responsibility for that work, its price or any damage.
+        </p>
+        <p className="text-[12px] font-semibold text-red-700">If anyone asks you to pay or book outside the app, tell us from Support.</p>
+      </div>
     </div>
   );
 }

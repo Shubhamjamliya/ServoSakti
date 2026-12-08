@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Search } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
-import { DataTable, PageShell } from '@/shared/components/PageShell';
+import { Input } from '@/shared/components/ui/input';
+import { DataTable, PageShell, PaginationBar, useClientTable } from '@/shared/components/PageShell';
 import ResourcePage from '@/shared/components/ResourcePage';
 import Tabs from '@/shared/components/Tabs';
 import { api } from '@/shared/lib/api';
@@ -45,14 +47,23 @@ export function WarrantyChecks({ eyebrow = 'Operations' }) {
 function Transfers() {
   const toast = useToast();
   const { data, reload } = useApi('/products/transfers');
+  const table = useClientTable(
+    data?.items || [],
+    (r, q) => [r.brand, r.model, r.serialNumber, r.ownerName, r.ownerPhone, r.transfer?.requestedName, r.transfer?.requestedPhone]
+      .some((v) => String(v || '').toLowerCase().includes(q))
+  );
   const decide = async (row, decision) => {
     try { await api(`/products/passports/${row._id}/transfer`, { method: 'PATCH', body: { decision } }); toast.success(`Transfer ${decision}d`); reload(); } catch (e) { toast.error(e.message); }
   };
   return (
     <PageShell eyebrow="Operations" title="Ownership Transfers">
       <p className="text-sm text-neutral-500">The current owner normally approves in their app. Approve here only with a proof of purchase, when the owner has not replied in 72 hours.</p>
+      <div className="relative max-w-sm">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+        <Input className="h-9 pl-9 text-sm" placeholder="Search product, serial, or owner..." value={table.query} onChange={(e) => table.setQuery(e.target.value)} />
+      </div>
       <DataTable
-        rows={data?.items || []}
+        rows={table.paged}
         empty="No pending transfers"
         columns={[
           { key: 'product', label: 'Product', render: (r) => `${r.brand} ${r.model || ''} · ${r.serialNumber}` },
@@ -68,6 +79,7 @@ function Transfers() {
           ) },
         ]}
       />
+      <PaginationBar page={table.page} limit={table.limit} total={table.total} onPageChange={table.setPage} onLimitChange={table.setLimit} />
     </PageShell>
   );
 }

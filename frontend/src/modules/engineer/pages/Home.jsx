@@ -5,13 +5,13 @@ import { useLiveLocation } from '@/shared/lib/useLiveLocation';
 import { directionsUrl } from '@/shared/lib/googleMaps';
 import { Briefcase, CalendarDays, CheckCircle2, ChevronRight, Gift, Headset, LocateOff, MapPin, Navigation, Play, Timer, Wallet, Zap } from 'lucide-react';
 import { Empty, Panel, Section, StatTile, StatusPill, primaryBtn, secondaryBtn } from '@/shared/components/Mobile';
-import { api } from '@/shared/lib/api';
 import { useApi } from '@/shared/lib/useApi';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useToast } from '@/shared/context/ToastContext';
 import { JOB_TYPES, fmtDateTime, labelOf } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/utils';
 import JobCard from '../components/JobCard';
+import { acceptLabel, respondToOffer } from '../offerActions';
 import { useDuty } from '../duty';
 
 const ACTIVE = ['assigned', 'in_progress', 'under_review'];
@@ -100,11 +100,14 @@ export default function Home() {
 
   const respond = async (offer, accept) => {
     try {
-      await api(`/dispatch/offers/${offer._id}/${accept ? 'accept' : 'reject'}`, { method: 'POST', body: accept ? {} : { reason: 'Declined by engineer' } });
+      await respondToOffer(offer, accept); // pays the urgent-job hold first when needed
       toast.success(accept ? 'Call accepted' : 'Declined');
       reloadOffers();
       reloadJobs();
-    } catch (e) { toast.error(e.message); }
+    } catch (e) {
+      toast.error(e.message);
+      reloadOffers(); // e.g. someone else accepted first: the offer is gone
+    }
   };
 
   // Location is mandatory: nothing else is shown until the device shares its position.
@@ -189,7 +192,7 @@ export default function Home() {
               </div>
               <div className="grid grid-cols-2 gap-2 border-t border-[#eef1f6] p-3">
                 <button type="button" onClick={() => respond(o, false)} className={secondaryBtn}>Decline</button>
-                <button type="button" onClick={() => respond(o, true)} className={primaryBtn}>Accept</button>
+                <button type="button" onClick={() => respond(o, true)} className={primaryBtn}>{acceptLabel(o)}</button>
               </div>
             </div>
           ))}

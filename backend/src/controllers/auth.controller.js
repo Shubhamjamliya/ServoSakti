@@ -9,6 +9,8 @@ const { notifyAdmins } = require('../services/realtime');
 const { sendOtpSms } = require('../utils/sms');
 const { sendAdminResetOtpEmail } = require('../utils/mailer');
 const Setting = require('../models/Setting');
+const Subtype = require('../models/Subtype');
+const { ENGINEER_KYC, ENGINEER_KYC_ANY_OF, VENDOR_KYC } = require('../constants');
 
 const sign = (id, role) => jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: '7d' });
 /** Customers, engineers and service companies sign in with a mobile OTP; admin and OEM use a password. */
@@ -32,7 +34,7 @@ const hash = (pw) => {
   return bcrypt.hash(String(pw), 10);
 };
 /** Proof that a phone passed OTP verification before it has an account; lets the onboarding form lock the number. */
-const signSignup = (phone, role) => jwt.sign({ phone, role, purpose: 'signup' }, process.env.JWT_SECRET, { expiresIn: '15m' });
+const signSignup = (phone, role) => jwt.sign({ phone, role, purpose: 'signup' }, process.env.JWT_SECRET, { expiresIn: '30m' });
 const verifiedPhone = (signupToken, role, fallback) => {
   if (!signupToken) return fallback;
   try {
@@ -41,6 +43,19 @@ const verifiedPhone = (signupToken, role, fallback) => {
   } catch { /* fall through */ }
   throw new ApiError(401, 'Phone verification expired. Please log in again.');
 };
+/** Keeps well-formed { docType, url } entries of the allowed types and enforces the required ones. */
+const signupKyc = (kyc, allowed, required, anyOf) => {
+  const docs = (Array.isArray(kyc) ? kyc : [])
+    .filter((d) => d && allowed.includes(d.docType) && typeof d.url === 'string' && /^(https?:\/\/|\/)/.test(d.url))
+    .slice(0, 20)
+    .map((d) => ({ docType: d.docType, url: d.url }));
+  const has = (t) => docs.some((d) => d.docType === t);
+  const missing = required.filter((t) => !has(t));
+  if (missing.length) throw new ApiError(400, `Please upload: ${missing.join(', ')}`);
+  if (anyOf?.length && !anyOf.some(has)) throw new ApiError(400, `Please upload your ${anyOf.join(' or ')}`);
+  return docs;
+};
+
 /** A phone may be reused across modules (OEM, service company, engineer, customer) but not twice in the same one. */
 const requirePhone = async (role, phone) => {
   if (!/^\d{10}$/.test(String(phone || ''))) throw new ApiError(400, 'Enter a valid 10-digit phone number');
@@ -64,8 +79,13 @@ exports.registerCompany = asyncHandler(async (req, res) => {
   if (type === 'vendor') owner.phone = verifiedPhone(owner.signupToken, 'vendor_owner', owner.phone);
   await requirePhone(type === 'oem' ? 'oem' : 'vendor_owner', owner.phone);
   const Model = type === 'oem' ? Oem : Vendor;
-  const allowed = ['legalName', 'address', 'city', 'gstin', 'authorizedBrands', ...(type === 'vendor' ? ['serviceAreas', 'isBackup'] : [])];
+  const allowed = ['legalName', 'address', 'city', 'gstin', 'authorizedBrands', ...(type === 'vendor' ? ['serviceAreas', 'serviceCategories', 'isBackup'] : [])];
   const fields = Object.fromEntries(Object.entries(company).filter(([k]) => allowed.includes(k)));
+  if (type === 'vendor') {
+    // calls are offered to a service company by product category, so it must pick at least one
+    if (!Array.isArray(fields.serviceCategories) || !fields.serviceCategories.length) throw new ApiError(400, 'Choose at least one service category');
+    fields.kyc = signupKyc(req.body.kyc, VENDOR_KYC, ['PAN card']);
+  }
   const co = await Model.create({
     ...fields, ownerName: owner.name, phone: owner.phone, email: owner.email || company.email,
     passwordHash: type === 'oem' ? await hash(owner.password) : await randomHash(), status: 'pending',
@@ -80,16 +100,26 @@ exports.registerEngineer = asyncHandler(async (req, res) => {
   if (!name) throw new ApiError(400, 'Name is required');
   if ((await Setting.get()).pricing?.independentEngineers === false) throw new ApiError(403, 'Joining as an independent engineer is closed. Ask your service company to add you.');
   await requirePhone('engineer', phone);
-  await Engineer.create({ name, phone, email, passwordHash: await randomHash(), city, skills, certifications, serviceTerritories, engineerType: 'independent', status: 'pending' });
+  const kyc = signupKyc(req.body.kyc, ENGINEER_KYC, ['Aadhaar card', 'Driving licence'], ENGINEER_KYC_ANY_OF);
+  await Engineer.create({ name, phone, email, passwordHash: await randomHash(), city, skills, certifications, serviceTerritories, kyc, engineerType: 'independent', status: 'pending' });
   notifyAdmins('New engineer registration', `${name} (independent) is awaiting approval`, 'approval');
   res.status(201).json({ message: 'Registration received. You can log in after admin approval.' });
+});
+
+/** Product categories (from the catalogue) a service company can pick at sign-up. Public: no account exists yet. */
+exports.serviceCategories = asyncHandler(async (req, res) => {
+  const items = (await Subtype.distinct('category', { active: true })).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  res.json({ items });
 });
 
 /** Account state checks shared by password and OTP sign-in. */
 const assertCanSignIn = (doc, role) => {
   if (doc.active === false) throw new ApiError(403, 'Account is deactivated');
   if (isCompany(role) && doc.status !== 'approved') throw new ApiError(403, doc.status === 'pending' ? 'Company is awaiting admin approval' : `Company is ${doc.status}`);
-  if (role === 'engineer' && doc.status !== 'approved') throw new ApiError(403, doc.status === 'pending' ? 'Profile is awaiting admin approval' : `Profile is ${doc.status}`);
+  if (role === 'engineer' && doc.status !== 'approved') {
+    if (doc.status === 'banned') throw new ApiError(403, `Your account is banned${doc.statusReason ? `: ${doc.statusReason}` : ''}. Contact support.`);
+    throw new ApiError(403, doc.status === 'pending' ? 'Profile is awaiting admin approval' : `Profile is ${doc.status}`);
+  }
 };
 
 /** Password login for admin (email) and OEM (phone). */

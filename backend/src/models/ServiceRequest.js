@@ -20,11 +20,14 @@ const schema = new Schema({
     enum: ['pending_payment', 'created', 'verified', 'offered', 'unassigned', 'assigned', 'in_progress', 'under_review', 'approved', 'closed', 'cancelled', 'failed'],
     default: 'created', index: true,
   },
-  dispatch: { queue: [{ kind: String, id: Schema.Types.ObjectId, priority: Number }], index: { type: Number, default: 0 }, outsourced: Boolean },
+  // round: current broadcast round (every eligible candidate is offered at once; the first to accept wins)
+  dispatch: { queue: [{ kind: String, id: Schema.Types.ObjectId, priority: Number }], index: { type: Number, default: 0 }, round: { type: Number, default: 0 }, outsourced: Boolean },
   otp: { code: String, expiresAt: Date, verified: { type: Boolean, default: false } },
   tatDueAt: Date, slaAlertedAt: Date, slaBreached: { type: Boolean, default: false },
   completedAt: Date, approvedAt: Date, closedAt: Date,
   reviewNote: String, failReason: String, rating: Number, feedback: String,
+  // the service company's rating of its engineer on this job (customers rate through `rating`)
+  vendorRating: Number, vendorFeedback: String, vendorRatedAt: Date,
 
   /* ---- customer pricing (services/pricing.service.js) ---- */
   subtypeId: ref('Subtype'), subtypeName: String,
