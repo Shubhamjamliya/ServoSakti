@@ -6,6 +6,7 @@ import Jobs from './pages/Jobs.jsx';
 import JobDetail from './pages/JobDetail.jsx';
 import Earnings from './pages/Earnings.jsx';
 import Profile from './pages/Profile.jsx';
+import ScanQr from './pages/ScanQr.jsx';
 
 // Bottom bar: Home, Jobs, Earnings, Profile (see EngineerLayout). Alerts open from the bell in the header.
 
@@ -15,6 +16,8 @@ export const engineerRoutes = (
     <Route path="home" element={<Home />} />
     <Route path="jobs" element={<Jobs />} />
     <Route path="jobs/:id" element={<JobDetail />} />
+    <Route path="scan" element={<ScanQr />} />
+    <Route path="scan/:code" element={<ScanQr />} />
     <Route path="earnings" element={<Earnings />} />
     <Route path="notifications" element={<NotificationsScreen back="/engineer/home" />} />
     <Route path="profile" element={<Profile />} />

@@ -9,8 +9,8 @@ const schema = new Schema({
   warrantyNo: String, brand: String, model: String, serialNumber: { type: String, index: true }, invoiceUrl: String,
   purchaseDate: Date, warrantyStart: Date, warrantyEnd: Date, images: [String], remindersSent: [Number],
   category: String, subtypeId: ref('Subtype'), subtypeName: String,
-  // app = bought through Aftenza · oem_registered = added by OEM/admin · self_added = customer added it · transferred = changed owner
-  source: { type: String, enum: ['app', 'oem_registered', 'self_added', 'transferred'], default: 'self_added' },
+  // app = bought through Aftenza · oem_registered = added by OEM/admin · self_added = customer added it · transferred = changed owner · engineer_registered = QR sticker registered on site
+  source: { type: String, enum: ['app', 'oem_registered', 'self_added', 'transferred', 'engineer_registered'], default: 'self_added' },
   // set once an engineer has checked the nameplate on site; unverified products must prepay the visit charge
   verified: { type: Boolean, default: false }, verifiedBy: ref('Engineer'), verifiedAt: Date,
   // OEM warranty only counts once approved. Missing (older records) counts as approved.
@@ -18,6 +18,12 @@ const schema = new Schema({
   warrantyNote: String,
   inspectedAt: Date, inspectionFee: Number, // last pre-inspection that found the product working (needed before buying a plan)
   blocked: { type: Boolean, default: false }, blockReason: String, // stolen / fraud: bookings refused
+  // QR sticker on the device (models/QrTag) and where it is installed, both set when an engineer registers it
+  qrCode: { type: String, index: { unique: true, sparse: true } },
+  installAddress: { line: String, city: String, pincode: String },
+  registeredBy: ref('Engineer'), registeredByName: String,
+  // other numbers the owner lets view this product and book service on it (max 5; only the owner manages the list)
+  authorizedUsers: [{ phone: String, name: String, addedAt: Date, _id: false }],
   ownerHistory: [{ customerId: ref('Customer'), name: String, phone: String, from: Date, to: Date }],
   transfer: {
     status: { type: String, enum: ['none', 'pending', 'approved', 'rejected'], default: 'none' },
@@ -25,5 +31,6 @@ const schema = new Schema({
     proofUrl: String, decidedBy: Schema.Types.ObjectId, decidedRole: String, decidedAt: Date, note: String,
   },
 }, { timestamps: true });
+schema.index({ 'authorizedUsers.phone': 1 });
 
 module.exports = mongoose.model('ProductPassport', schema);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -22,6 +22,9 @@ const OTP_LENGTH = 4;
 export default function CustomerLogin() {
   const { user, verifyOtp } = useAuth();
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const next = params.get('next');
+  const home = next?.startsWith('/customer/') ? next : '/customer'; // e.g. back to a scanned QR product
 
   const [step, setStep] = useState('phone'); // 'phone' | 'otp' | 'onboarding'
   const [phone, setPhone] = useState('');
@@ -41,7 +44,7 @@ export default function CustomerLogin() {
 
   // Auto redirect if already logged in as customer
   if (user?.role === 'customer') {
-    return <Navigate to="/customer" replace />;
+    return <Navigate to={home} replace />;
   }
 
   // Resend OTP countdown
@@ -140,7 +143,7 @@ export default function CustomerLogin() {
         setSignupToken(res.signupToken);
         setStep('onboarding');
       } else {
-        nav('/customer', { replace: true });
+        nav(home, { replace: true });
       }
     } catch (err) {
       setError(err.message || 'Invalid verification code. Please try again.');

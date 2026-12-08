@@ -42,7 +42,7 @@ const IconBtn = ({ children, className, ...props }) => (
 
 export default function CustomerLayout() {
   const { user } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, search: query } = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [searching, setSearching] = useState(!!params.get('q'));
@@ -51,7 +51,8 @@ export default function CustomerLayout() {
   useEffect(() => { reload(); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isPublicPage = ['/customer/terms', '/customer/privacy', '/customer/support'].includes(pathname);
-  if (user?.role !== 'customer' && !isPublicPage) return <Navigate to={loginPath('customer')} replace />;
+  // remember the page (e.g. a scanned QR) so login lands back on it
+  if (user?.role !== 'customer' && !isPublicPage) return <Navigate to={`${loginPath('customer')}?next=${encodeURIComponent(pathname + query)}`} replace />;
   const onHome = pathname === '/customer/home';
   const search = (q) => navigate(q ? `/customer/home?q=${encodeURIComponent(q)}` : '/customer/home', { replace: onHome });
 

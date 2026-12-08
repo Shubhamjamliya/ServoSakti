@@ -70,6 +70,7 @@ export const sidebarMenus = {
       link('Quality', 'Star', '/admin/quality'),
       link('Disputes', 'AlertTriangle', '/admin/disputes'),
       link('Product Approvals', 'FileCheck', '/admin/product-approvals'),
+      link('QR Stickers', 'QrCode', '/admin/qr-stickers'),
     ]),
     section('Finance', [
       link('Pricing Catalogue', 'Tags', '/admin/pricing'),
