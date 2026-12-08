@@ -21,6 +21,7 @@ const coupons = require('../services/coupon.service');
 const invoices = require('../services/invoice.service');
 const { warrantyClaimable } = pricing;
 const { detectZone, hasActiveZones } = require('../services/zone.service');
+const { isOwner, isAuthorized } = require('./product.controller');
 const { notify, notifyAdmins, notifyCompany, audit } = require('../services/realtime');
 
 /** Which service requests a user may see. Multi-company separation lives here. */
@@ -69,7 +70,8 @@ async function prepare(req) {
   if (b.passportId) {
     passport = await ProductPassport.findById(b.passportId).lean();
     if (!passport) throw new ApiError(404, 'Product passport not found');
-    if (req.user.role === 'customer' && String(passport.customerId) !== String(req.customer._id) && passport.customerPhone !== req.customer.phone) throw new ApiError(403, 'Not your product');
+    // the owner, or a number the owner shared the product with
+    if (req.user.role === 'customer' && !isOwner(passport, req.customer) && !isAuthorized(passport, req.customer)) throw new ApiError(403, 'Not your product');
     if (passport.blocked) throw new ApiError(403, 'This product is blocked. Please contact support.');
     Object.assign(doc, { passportId: passport._id, brand: passport.brand, model: passport.model, serialNumber: passport.serialNumber, subtypeId: passport.subtypeId || doc.subtypeId });
     if (passport.warrantyEnd && new Date(passport.warrantyEnd) >= new Date() && warrantyClaimable(passport)) doc.warranty = 'warranty';

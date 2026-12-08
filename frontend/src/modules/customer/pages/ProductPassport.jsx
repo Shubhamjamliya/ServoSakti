@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Upload,
+  Users,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -41,7 +42,7 @@ const WARRANTY_NOTE = {
 };
 
 /** AMC / CMC for one product: the active plan (with cancel) and the plans that can be bought. */
-function PlansPanel({ p }) {
+export function PlansPanel({ p }) {
   const toast = useToast();
   const offers = useApi(`/plans/offers?passportId=${p._id}`);
   const subs = useApi(`/plans/subscriptions?passportId=${p._id}&status=active`);
@@ -160,11 +161,13 @@ function ProductItemCard({ p, onChange }) {
   const daysText = daysLeftText(p.warrantyDaysLeft);
 
   const imgSrc = resolveProductImage(p);
+  const shared = p.access === 'shared';
 
   return (
     <div className="w-full max-w-full overflow-hidden rounded-2xl border border-[#e5ebf5] bg-white shadow-[0_2px_8px_rgba(15,35,80,0.04)] transition hover:border-[#ccd7ea]">
       {/* Main card row */}
       <div className="flex items-center gap-3 p-3 sm:p-3.5">
+        <Link to={`/customer/product-passport/${p._id}`} className="flex min-w-0 flex-1 items-center gap-3">
         {/* Product image container */}
         <div className="relative flex h-[70px] w-[76px] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#edf2f9] bg-[#f8fafc] p-1 sm:h-[78px] sm:w-[86px]">
           {imgSrc ? (
@@ -208,8 +211,10 @@ function ProductItemCard({ p, onChange }) {
               </span>
             )}
             {p.subtypeName && <span className="rounded-full bg-[#eef4ff] px-2 py-0.5 text-[10.5px] font-semibold text-[#1456d8]">{p.subtypeName}{p.verified ? ' ✓' : ''}</span>}
+            {shared && <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700"><Users className="h-3 w-3" />Shared by {p.ownerName}</span>}
           </div>
         </div>
+        </Link>
 
         {/* Expand toggle chevron */}
         <button
@@ -223,7 +228,7 @@ function ProductItemCard({ p, onChange }) {
       </div>
 
       {note && <p className={cn('mx-3 mb-2 rounded-lg px-2.5 py-1.5 text-[11px] font-medium', note[1])}>{note[0]}</p>}
-      {!p.verified && (
+      {!p.verified && !shared && (
         <div className="mx-3 mb-2 flex items-center gap-2">
           <span className="shrink-0 text-[11px] text-[#5d667a]">Product type</span>
           <SubtypePicker p={p} onSaved={onChange} />
@@ -275,7 +280,7 @@ function ProductItemCard({ p, onChange }) {
           )}
         </div>
 
-        {p.subtypeId && (
+        {p.subtypeId && !shared && (
           <button type="button" onClick={() => setPlansOpen(!plansOpen)} className="mr-2 shrink-0 inline-flex items-center gap-1 rounded-lg border border-[#c7d9fc] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#1456d8]">
             <Shield className="h-3.5 w-3.5" /> AMC / CMC
           </button>

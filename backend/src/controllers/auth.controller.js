@@ -6,7 +6,7 @@ const Admin = require('../models/Admin');
 const Otp = require('../models/Otp');
 const { ApiError, asyncHandler } = require('../utils/helpers');
 const { notifyAdmins } = require('../services/realtime');
-const { sendOtpSms } = require('../utils/sms');
+const { hashOtp, issueOtp, checkOtp } = require('../utils/otp');
 const { sendAdminResetOtpEmail } = require('../utils/mailer');
 const Setting = require('../models/Setting');
 const Subtype = require('../models/Subtype');
@@ -242,19 +242,6 @@ exports.checkAccount = asyncHandler(async (req, res) => {
   res.json({ exists: !!(await Oem.exists({ phone })) });
 });
 
-const useDefaultOtp = () => process.env.USE_DEFAULT_OTP === 'true';
-const hashOtp = (code) => crypto.createHash('sha256').update(String(code)).digest('hex');
-
-/**
- * STATIC_OTP_PHONE + STATIC_OTP_CODE: one number (e.g. for app-store review or demos) that always signs in with a fixed
- * code, even while live SMS OTP is on. No SMS is sent and it is not rate limited. Works for every OTP login role.
- */
-function staticOtpFor(phone) {
-  const number = String(process.env.STATIC_OTP_PHONE || '').trim();
-  const code = String(process.env.STATIC_OTP_CODE || '').trim();
-  return number && /^\d{4}$/.test(code) && number === phone ? code : null;
-}
-
 /** Step 1: text a 4-digit code (always 1234 while USE_DEFAULT_OTP=true; the static code for STATIC_OTP_PHONE). */
 exports.sendOtp = asyncHandler(async (req, res) => {
   const { role } = req.body;
@@ -263,20 +250,8 @@ exports.sendOtp = asyncHandler(async (req, res) => {
   if (!/^\d{10}$/.test(phone)) throw new ApiError(400, 'Enter a valid 10-digit phone number');
   const doc = await MODEL_BY_ROLE[role].findOne({ phone });
   if (doc) assertCanSignIn(doc, role); // a new number still gets an OTP, then goes to onboarding
-
-  const fixed = staticOtpFor(phone) || (useDefaultOtp() ? '1234' : null);
-  if (!fixed) {
-    const windowMs = (Number(process.env.OTP_RATE_WINDOW) || 600) * 1000;
-    const recent = await Otp.countDocuments({ role, phone, createdAt: { $gt: new Date(Date.now() - windowMs) } });
-    if (recent >= (Number(process.env.OTP_RATE_LIMIT) || 3)) throw new ApiError(429, 'Too many OTP requests. Try again in a few minutes.');
-  }
-  const code = fixed || String(crypto.randomInt(1000, 10000));
-  const ttlMs = (Number(process.env.OTP_EXPIRY_SECONDS) || (Number(process.env.OTP_EXPIRY_MINUTES) || 5) * 60) * 1000;
-  await Otp.create({ role, phone, codeHash: hashOtp(code), expiresAt: new Date(Date.now() + ttlMs) });
-  if (!fixed) {
-    try { await sendOtpSms(phone, code); } catch (e) { console.error('[SMS]', e.message); throw new ApiError(502, 'Could not send the OTP. Please try again.'); }
-  }
-  res.json({ message: 'OTP sent', expiresInSeconds: ttlMs / 1000 });
+  const { expiresInSeconds } = await issueOtp(role, phone);
+  res.json({ message: 'OTP sent', expiresInSeconds });
 });
 
 /** Step 2: check the code and sign in. */
@@ -284,15 +259,8 @@ exports.verifyOtp = asyncHandler(async (req, res) => {
   const { role } = req.body;
   const phone = String(req.body.phone || '').trim();
   if (!OTP_ROLES.includes(role)) throw new ApiError(400, 'This account does not use OTP login');
-  const otp = await Otp.findOne({ role, phone }).sort({ createdAt: -1 });
-  if (!otp || otp.expiresAt < new Date()) throw new ApiError(400, 'OTP expired. Request a new one.');
-  if (otp.attempts >= (Number(process.env.OTP_MAX_ATTEMPTS) || 3)) throw new ApiError(429, 'Too many wrong attempts. Request a new OTP.');
-  if (otp.codeHash !== hashOtp(String(req.body.otp || '').trim())) {
-    await Otp.updateOne({ _id: otp._id }, { $inc: { attempts: 1 } });
-    throw new ApiError(401, 'Incorrect OTP');
-  }
+  await checkOtp(role, phone, req.body.otp);
   const doc = await MODEL_BY_ROLE[role].findOne({ phone });
-  await Otp.deleteMany({ role, phone });
   if (!doc) return res.json({ isNew: true, signupToken: signSignup(phone, role) });
   assertCanSignIn(doc, role);
   res.json({ token: sign(doc._id, role), user: publicUser(doc, role) });

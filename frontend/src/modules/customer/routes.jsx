@@ -3,6 +3,8 @@ import CustomerLayout from '@/shared/layout/CustomerLayout.jsx';
 import NotificationsScreen from '@/shared/components/NotificationsScreen.jsx';
 import Home from './pages/Home.jsx';
 import ProductPassport from './pages/ProductPassport.jsx';
+import ProductDetail from './pages/ProductDetail.jsx';
+import ScanOpen from './pages/ScanOpen.jsx';
 import ServiceRequests from './pages/ServiceRequests.jsx';
 import Complaints from './pages/Complaints.jsx';
 import Tracking from './pages/Tracking.jsx';
@@ -19,6 +21,8 @@ export const customerRoutes = (
     <Route index element={<Navigate to="home" replace />} />
     <Route path="home" element={<Home />} />
     <Route path="product-passport" element={<ProductPassport />} />
+    <Route path="product-passport/:id" element={<ProductDetail />} />
+    <Route path="scan/:code" element={<ScanOpen />} />
     <Route path="service-requests" element={<ServiceRequests />} />
     <Route path="complaints" element={<Complaints />} />
     <Route path="tracking" element={<Tracking />} />

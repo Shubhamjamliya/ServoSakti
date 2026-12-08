@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import RouteMap from '@/shared/components/RouteMap';
 import { useLiveLocation } from '@/shared/lib/useLiveLocation';
 import { directionsUrl } from '@/shared/lib/googleMaps';
-import { Briefcase, CalendarDays, CheckCircle2, ChevronRight, Gift, Headset, LocateOff, MapPin, Navigation, Play, Timer, Wallet, Zap } from 'lucide-react';
+import { Briefcase, CalendarDays, CheckCircle2, ChevronRight, Gift, Headset, LocateOff, MapPin, Navigation, Play, QrCode, Timer, Wallet, Zap } from 'lucide-react';
 import { Empty, Panel, Section, StatTile, StatusPill, primaryBtn, secondaryBtn } from '@/shared/components/Mobile';
 import { useApi } from '@/shared/lib/useApi';
 import { useAuth } from '@/shared/context/AuthContext';
@@ -169,6 +169,17 @@ export default function Home() {
         <StatTile label="Completed" value={done} icon={CheckCircle2} accent="bg-emerald-50 text-emerald-700" to="/engineer/jobs" />
         <StatTile label="This month" value={mine ? `${mine.approvedCalls}/${mine.target}` : '—'} icon={Wallet} accent="bg-violet-50 text-violet-700" to="/engineer/earnings" />
       </div>
+
+      <Link to="/engineer/scan" className="block">
+        <Panel className="flex items-center gap-3 transition active:scale-[0.99]">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e9f0fe] text-[#1456d8]"><QrCode className="h-5 w-5" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14.5px] font-bold text-[#0b1324]">Scan QR sticker</p>
+            <p className="text-[12px] text-[#5d667a]">Register a new product or see its service history</p>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0 text-[#9aa5b8]" />
+        </Panel>
+      </Link>
 
       {offers?.total > 0 && (
         <Section title={`New offers (${offers.total})`}>

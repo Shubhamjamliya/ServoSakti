@@ -27,6 +27,7 @@ import Coupons from './pages/Coupons.jsx';
 import Refunds from './pages/Refunds.jsx';
 import Withdrawals from './pages/Withdrawals.jsx';
 import Wallets from './pages/Wallets.jsx';
+import QrTags from './pages/QrTags.jsx';
 
 export const adminRoutes = (
   <Route path="/admin" element={<AppLayout panel="admin" />}>
@@ -49,6 +50,7 @@ export const adminRoutes = (
     <Route path="pricing" element={<PricingCatalog />} />
     <Route path="payments" element={<Payments />} />
     <Route path="product-approvals" element={<ProductApprovals />} />
+    <Route path="qr-stickers" element={<QrTags />} />
     <Route path="warranty-claims" element={<WarrantyClaims />} />
     <Route path="coupons" element={<Coupons />} />
     <Route path="refunds" element={<Refunds />} />
