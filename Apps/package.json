@@ -1,0 +1,14 @@
+{
+  "name": "aftenza-apps",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "CustomerApp",
+    "EngineerApp"
+  ],
+  "scripts": {
+    "customer": "npm run start -w CustomerApp",
+    "engineer": "npm run start -w EngineerApp",
+    "typecheck": "npm run typecheck -w CustomerApp && npm run typecheck -w EngineerApp"
+  }
+}

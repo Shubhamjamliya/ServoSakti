@@ -4,12 +4,12 @@ importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js
 importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: 'AIzaSyB_rHFZjQ9aBeJ7rHjjn75V-QxR-owy_qs',
-  authDomain: 'servoshakti-ada8d.firebaseapp.com',
-  projectId: 'servoshakti-ada8d',
-  storageBucket: 'servoshakti-ada8d.firebasestorage.app',
-  messagingSenderId: '433034165050',
-  appId: '1:433034165050:web:f128a3525a154ba1c0ae03',
+  apiKey: 'AIzaSyCCYOrD8kjVGZ3t8fMAuy-J3ZD1Jd026BE',
+  authDomain: 'aftenza.firebaseapp.com',
+  projectId: 'aftenza',
+  storageBucket: 'aftenza.firebasestorage.app',
+  messagingSenderId: '286603471052',
+  appId: '1:286603471052:web:34df14e6ddcccbe08ffa69',
 });
 
 const messaging = firebase.messaging();

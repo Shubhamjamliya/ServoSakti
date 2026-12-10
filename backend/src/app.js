@@ -6,6 +6,7 @@ const { errorHandler } = require('./middleware/error.middleware');
 const { dir: uploadDir } = require('./controllers/upload.controller');
 
 const authRoutes = require('./routes/auth.routes');
+const mapsRoutes = require('./routes/maps.routes');
 const companyRoutes = require('./routes/company.routes');
 const engineerRoutes = require('./routes/engineer.routes');
 const customerRoutes = require('./routes/customer.routes');
@@ -64,6 +65,7 @@ app.use('/api/qr', qrRoutes);
 app.use('/api/wallet', walletRoutes);
 app.use('/api/refunds', refundRoutes);
 app.use('/api/coupons', couponRoutes);
+app.use('/api/maps', mapsRoutes);
 
 app.use((req, res) => res.status(404).json({ message: 'Not found' }));
 app.use(errorHandler);

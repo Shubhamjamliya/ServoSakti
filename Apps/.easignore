@@ -1,0 +1,17 @@
+# What EAS Build uploads (EAS_NO_VCS=1 with EAS_PROJECT_ROOT=Apps): the workspace without installed or generated files.
+node_modules/
+*/node_modules/
+*/android/
+*/ios/
+*/.expo/
+*/dist/
+*/web-build/
+# local env (laptop IP) must never reach a build; EAS environment variables are used instead
+.env
+*/.env
+*/.env.local
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision

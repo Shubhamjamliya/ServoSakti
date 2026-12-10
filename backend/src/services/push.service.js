@@ -51,7 +51,8 @@ const buildMessage = (tokens, { title, body, data }, role) => ({
   tokens,
   notification: { title, body },
   data: { ...Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)])), link: linkFor(role, data?.type), title: String(title), body: String(body || '') },
-  android: { priority: 'high', notification: { channelId: 'servoshakti', sound: 'default' } },
+  // Engineer app: offers/assignments go to its 'offers' channel, which rings with the bundled ring.wav (Apps/shared/lib/push.ts)
+  android: { priority: 'high', notification: role === 'engineer' && ['offer', 'assignment'].includes(data?.type) ? { channelId: 'offers', sound: 'ring' } : { channelId: 'servoshakti', sound: 'default' } },
   apns: { headers: { 'apns-priority': '10' }, payload: { aps: { sound: 'default' } } },
   webpush: { headers: { Urgency: 'high' }, notification: { icon: '/favicon.svg', ...(URGENT.includes(data?.type) && { requireInteraction: true, vibrate: [400, 200, 400, 200, 400], tag: `${data.type}` , renotify: true }) } },
 });

@@ -6,6 +6,7 @@ router.use(protect);
 router.get('/me', allow('engineer'), ctrl.me);
 router.patch('/me', allow('engineer'), ctrl.updateMe);
 router.post('/me/duty', allow('engineer'), ctrl.setDuty);
+router.delete('/me', allow('engineer'), ctrl.deleteMe);
 router.delete('/me/changes', allow('engineer'), ctrl.cancelChanges);
 router.get('/me/holds', allow('engineer'), ctrl.myHolds);
 router.patch('/:id/changes', allow('admin', 'vendor_owner'), ctrl.decideChanges);

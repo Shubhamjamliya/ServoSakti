@@ -7,6 +7,8 @@ const DayLog = require('../models/DayLog');
 const Setting = require('../models/Setting');
 const DispatchLog = require('../models/DispatchLog');
 const EngineerHold = require('../models/EngineerHold');
+const Wallet = require('../models/Wallet');
+const Notification = require('../models/Notification');
 const holds = require('../services/hold.service');
 const { ApiError, asyncHandler, paginate, istDate } = require('../utils/helpers');
 const { cashHeld } = require('../services/payment.service');
@@ -187,6 +189,39 @@ exports.updateMe = asyncHandler(async (req, res) => {
 });
 
 /** Engineer withdraws their own pending request. */
+/*
+ * Account deletion from the engineer app (required by Google Play and the App Store).
+ * Refused while money or work is still open, so nothing owed is lost. The record is kept (anonymised) because past
+ * jobs, payouts and invoices point to it; the phone number is freed so it can sign up again later.
+ */
+exports.deleteMe = asyncHandler(async (req, res) => {
+  const eng = req.engineer;
+  const open = await ServiceRequest.countDocuments({
+    engineerId: eng._id,
+    $or: [{ status: { $in: ['assigned', 'in_progress', 'under_review'] } }, { status: 'failed', 'bill.due': { $gt: 0 } }],
+  });
+  if (open) throw new ApiError(409, `Finish or hand back your ${open} open job${open > 1 ? 's' : ''} before deleting your account.`);
+  const wallet = await Wallet.findOne({ ownerType: 'engineer', ownerId: eng._id }).lean();
+  if (wallet && (wallet.balance !== 0 || wallet.cashHeld > 0)) {
+    throw new ApiError(409, 'Settle your wallet first: withdraw your balance and hand over any customer cash you hold.');
+  }
+  if (await EngineerHold.exists({ engineerId: eng._id, status: 'held' })) {
+    throw new ApiError(409, 'An urgent-job hold is still to be returned to you. Delete your account after the admin returns it.');
+  }
+
+  await Engineer.updateOne({ _id: eng._id }, {
+    $set: {
+      name: 'Deleted engineer', phone: `deleted-${eng._id}`, status: 'deleted', statusReason: 'Deleted by the engineer',
+      available: false, active: false, kyc: [], certifications: [], skills: [], serviceZones: [], serviceTerritories: [], fcmTokens: [], deletedAt: new Date(),
+    },
+    $unset: { email: 1, avatar: 1, bank: 1, location: 1, pendingChanges: 1 },
+  });
+  await Notification.deleteMany({ userId: eng._id });
+  audit(req.user, 'engineer.delete', 'Engineer', eng._id, {});
+  if (eng.companyId) notifyCompany(eng.companyId, 'Engineer account deleted', `${eng.name} deleted their account.`, 'approval');
+  res.json({ ok: true, message: 'Your account has been deleted' });
+});
+
 exports.cancelChanges = asyncHandler(async (req, res) => {
   res.json(await Engineer.findByIdAndUpdate(req.engineer._id, { $unset: { pendingChanges: 1 } }, { new: true }));
 });

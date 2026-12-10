@@ -1,0 +1,7 @@
+{
+  "name": "@aftenza/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Code shared by the Aftenza customer and engineer apps: API client, auth, formatting, UI building blocks.",
+  "main": "index.ts"
+}

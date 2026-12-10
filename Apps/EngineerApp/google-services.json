@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "286603471052",
+    "project_id": "aftenza",
+    "storage_bucket": "aftenza.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:286603471052:android:63e547a2ed8fb8d38ffa69",
+        "android_client_info": {
+          "package_name": "com.aftenza.customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCf6BaSQGa8e7dLEPZspOdMgMtItbwvJEk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:286603471052:android:e397c7eaacc3a3208ffa69",
+        "android_client_info": {
+          "package_name": "com.aftenza.engineer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCf6BaSQGa8e7dLEPZspOdMgMtItbwvJEk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
