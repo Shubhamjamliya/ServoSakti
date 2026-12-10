@@ -11,6 +11,7 @@ const Wallet = require('../models/Wallet');
 const { ApiError, ci, istDate, haversineKm } = require('../utils/helpers');
 const { notify, notifyAdmins, notifyCompany, audit, emit } = require('./realtime');
 const holds = require('./hold.service');
+const push = require('./push.service');
 
 const OPEN = ['assigned', 'in_progress', 'under_review'];
 const TAKEN = 'Accepted by another partner';
@@ -88,6 +89,8 @@ async function closeOffers(srId, reason, exceptLogId) {
   if (!open.length) return;
   await DispatchLog.updateMany({ _id: { $in: open.map((o) => o._id) }, outcome: 'pending' }, { outcome: 'override', reason, respondedAt: new Date() });
   emit(open.map((o) => o.candidateEngineerId || o.candidateCompanyId), 'offer:closed', { serviceRequestId: String(srId) });
+  // engineer phones with the app closed: take the ringing offer card down too
+  push.sendSilentToEngineers(open.map((o) => o.candidateEngineerId), { type: 'offer_closed', serviceRequestId: String(srId) }).catch((e) => console.error('push failed', e.message));
 }
 
 /**
@@ -261,9 +264,10 @@ async function rejectOffer(log, user, engineer, reason) {
 
 /** Called by the cron job: offers past their window time out; a round nobody accepted goes to the admin. */
 async function expireOffers() {
-  const expired = await DispatchLog.find({ outcome: 'pending', expiresAt: { $lt: new Date() } }).select('serviceRequestId').lean();
+  const expired = await DispatchLog.find({ outcome: 'pending', expiresAt: { $lt: new Date() } }).select('serviceRequestId candidateEngineerId').lean();
   if (!expired.length) return 0;
   await DispatchLog.updateMany({ _id: { $in: expired.map((l) => l._id) }, outcome: 'pending' }, { outcome: 'timeout', reason: 'No response within acceptance window', respondedAt: new Date() });
+  push.sendSilentToEngineers(expired.map((l) => l.candidateEngineerId), { type: 'offer_closed' }).catch((e) => console.error('push failed', e.message));
   for (const id of new Set(expired.map((l) => String(l.serviceRequestId)))) await settleRound(id);
   return expired.length;
 }

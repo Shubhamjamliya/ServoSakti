@@ -324,7 +324,7 @@ export default function Profile() {
         <Button variant="secondary" icon={LogOut} className="flex-1" onPress={() => setSheet('logout')}>Log Out</Button>
         <Button variant="danger" icon={Trash2} className="flex-1" onPress={() => setSheet('delete')}>Delete Account</Button>
       </View>
-      <Text className="text-center text-[11px] text-[#8a94a6]">Aftenza Engineer • Version 1.0.0{updateLabel() ? ` • ${updateLabel()}` : ''}</Text>
+      <Text className="text-center text-[11px] text-[#8a94a6]">Aftenza Engineer • Version 1.1.0{updateLabel() ? ` • ${updateLabel()}` : ''}</Text>
 
       <Sheet open={sheet === 'logout'} onClose={() => setSheet('')} title="Log out?">
         <Text className="text-[13px] text-[#5d667a]">You will go offline and stop receiving calls on this phone.</Text>

@@ -10,10 +10,21 @@ Reference: `frontend/src/shared/lib/useOfferRing.js`
 - **DO NOT USE:**
   - Android `FOREGROUND_SERVICE_MEDIA_PLAYBACK` / `foregroundServiceType="mediaPlayback"` (rejected unless the app is a media player).
   - iOS `UIBackgroundModes: ["audio"]` or silent/looping background audio (rejected under Apple Guideline 2.5.4).
-  - Android `USE_FULL_SCREEN_INTENT` (restricted on Android 14+ to alarm clocks and VoIP/calling apps) or `SYSTEM_ALERT_WINDOW` ("Display over other apps").
+  - Android `USE_FULL_SCREEN_INTENT` (restricted on Android 14+ to alarm clocks and VoIP/calling apps).
+  - Android `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (Play-restricted): send the engineer to the app info page instead.
 - **USE INSTEAD:**
-  - **Background / killed state:** High-priority FCM push notifications (`priority: "high"` on Android, `apns-priority: 10` on iOS) with a custom bundled notification sound on an Android Notification Channel (`Importance.MAX`) and iOS `sound` payload. Tapping opens the offer screen via Expo Router deep link.
-  - **Foreground state:** Play the ringtone/chime with `expo-audio` (or `expo-av`) and `Vibration.vibrate(...)` only while the app is in the foreground.
+  - **Background / killed / locked (Android, app 1.1.0+):** the backend sends offers as **data-only** high-priority FCM
+    messages. The expo-notifications background task wakes the app and the native module
+    `Apps/EngineerApp/modules/offer-overlay` rings with an **insistent** notification on channel `offers_v2`
+    (bundled `offer_ring.wav`, ringer volume, shown on the lock screen, cancelled at expiry) and shows the offer card
+    over other apps with Accept / Reject / Mute.
+  - **`SYSTEM_ALERT_WINDOW` ("Display over other apps") is allowed this way:** it is a special permission the engineer
+    turns on in system settings. Explain why first (Home → "Don't miss job offers" card), open
+    `ACTION_MANAGE_OVERLAY_PERMISSION`, and keep working without it (ringing notification only). No Play Console
+    declaration is needed for it today; re-check the policy before each store release.
+  - **iOS:** no overlays exist; high-priority APNs alert with `sound`.
+  - **Foreground state:** Play the ringtone/chime with `expo-audio` and `Vibration.vibrate(...)` only while the app is in
+    the foreground (media volume raised while ringing, restored afterwards).
 
 ---
 

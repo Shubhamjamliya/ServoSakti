@@ -28,6 +28,10 @@ Shared web helpers live in `frontend/src/shared/` (`lib/api.js`, `push.js`, `use
   then anonymises and frees the phone) and `/api/maps/{autocomplete,place/:id,route}` (Google Places New + Routes
   through `GOOGLE_MAPS_SERVER_KEY`; 503 without it and the apps fall back). Complaint mic: `expo-speech-recognition`.
 - Push: Firebase project `aftenza`; Android push wired with `expo-notifications` (FCM token, channels `servoshakti` + engineer `offers`). iOS push not wired (needs APNs key + FCM token).
+- Engineer job offers (app 1.1.0+): backend sends them **data-only** (`push.service.js` `buildOfferMessage`, plus silent
+  `offer_closed`); `src/features/offerAlerts.tsx` background task → native `modules/offer-overlay` rings (insistent,
+  channel `offers_v2`) and shows the Accept/Reject/Mute card over other apps (`SYSTEM_ALERT_WINDOW`, user-granted).
+  Native changes to that module need a new build; JS changes ship OTA.
 - Not done yet: package ids unconfirmed, EAS project ids not created. The web panels' customer/engineer
   modules in `frontend/` are still live — retire them only after the Expo web builds are deployed.
 - Web env vars (panels): `VITE_API_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAP_ID`, `VITE_FIREBASE_*`.

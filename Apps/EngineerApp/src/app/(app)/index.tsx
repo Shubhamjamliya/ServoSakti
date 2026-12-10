@@ -16,6 +16,7 @@ import JobCard from '@/features/JobCard';
 import { acceptLabel, respondToOffer } from '@/features/offerActions';
 import { useSecondsLeft } from '@/features/OfferPopup';
 import { useDuty } from '@/features/duty';
+import { OfferAlertSetup } from '@/features/offerAlerts';
 
 const ACTIVE = ['assigned', 'in_progress', 'under_review'];
 
@@ -127,6 +128,7 @@ export default function Home() {
   return (
     <Page onRefresh={reload} className="gap-5">
       <Greeting name={firstName} />
+      <OfferAlertSetup />
 
       {duty.dayClosed && !duty.online ? (
         <Panel className="flex-row items-center gap-3">

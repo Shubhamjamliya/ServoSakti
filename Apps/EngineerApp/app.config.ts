@@ -23,7 +23,8 @@ const config: ExpoConfig = {
   name: 'Aftenza Engineer',
   slug: 'aftenza-engineer',
   scheme: 'aftenza-engineer',
-  version: '1.0.0',
+  // 1.1.0: native job-offer card over other apps (modules/offer-overlay). OTA updates for 1.0.0 do not reach it.
+  version: '1.1.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
@@ -55,6 +56,8 @@ const config: ExpoConfig = {
       'FOREGROUND_SERVICE_LOCATION',
       'CAMERA',
       'VIBRATE',
+      // job-offer card over other apps; a special permission the engineer turns on in settings (store guideline §1)
+      'SYSTEM_ALERT_WINDOW',
     ],
     // store rules: no media-playback service / full-screen intents for offer ringing, no broad gallery access
     blockedPermissions: [
@@ -63,7 +66,6 @@ const config: ExpoConfig = {
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.RECORD_AUDIO',
-      'android.permission.SYSTEM_ALERT_WINDOW',
       'android.permission.USE_FULL_SCREEN_INTENT',
       'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     ],
@@ -98,13 +100,14 @@ const config: ExpoConfig = {
     ['expo-audio', { microphonePermission: false }],
     // Google Maps on Android needs a key (Maps SDK for Android) set as an EAS environment variable; iOS uses Apple Maps.
     ['react-native-maps', { androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_KEY }],
-    // FCM push on Android (google-services.json). Channels 'servoshakti' (updates) and 'offers' (rings with ring.wav)
-    // match the channelId the backend sends; ring.wav is bundled as a notification sound.
+    // FCM push on Android (google-services.json). Channels 'servoshakti' (updates) and 'offers' (job assigned, ring.wav)
+    // match the channelId the backend sends. Job offers come data-only and ring natively on 'offers_v2' with
+    // offer_ring.wav (modules/offer-overlay). Both sounds are bundled as notification sounds (res/raw).
     ['expo-notifications', {
       icon: './assets/notification-icon.png',
       color: '#1456d8',
       defaultChannel: 'servoshakti',
-      sounds: ['./assets/sounds/ring.wav'],
+      sounds: ['./assets/sounds/ring.wav', './assets/sounds/offer_ring.wav'],
     }],
     ['expo-build-properties', { android: { usesCleartextTraffic: !IS_PROD } }],
   ],

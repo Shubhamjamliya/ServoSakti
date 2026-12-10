@@ -3,11 +3,12 @@ import { AppState, Vibration } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { api } from '@aftenza/shared/lib/api';
 import { useSocket } from '@aftenza/shared/lib/socket';
+import { OfferOverlay } from '../../modules/offer-overlay';
 
 /**
  * Rings like a phone while a job offer is waiting, and plays a short chime for a new assignment / new call.
- * Foreground only (STORE_SUBMISSION_GUIDELINES.md §1): when the app is in the background or closed, the
- * high-priority FCM push with its own sound does the job. Offers are re-checked on every live notification and
+ * Foreground only (STORE_SUBMISSION_GUIDELINES.md §1): when the app is in the background or closed, the native
+ * OfferOverlay (offerAlerts.tsx) rings and shows the card over other apps. Offers are re-checked on every live notification and
  * every 15 s, so the ring stops by itself once the offer is accepted, declined or expires.
  */
 const POLL_MS = 15000;
@@ -44,7 +45,12 @@ export function useOfferRing({ onJobsChanged }: { onJobsChanged: () => void }) {
     live.current = true;
     refresh();
     const t = setInterval(refresh, POLL_MS);
-    const sub = AppState.addEventListener('change', (s) => { setForeground(s === 'active'); if (s === 'active') refresh(); });
+    // app on screen: the in-app pop-up takes over from the card over other apps and its ringing notification
+    if (AppState.currentState === 'active') OfferOverlay.dismiss();
+    const sub = AppState.addEventListener('change', (s) => {
+      setForeground(s === 'active');
+      if (s === 'active') { OfferOverlay.dismiss(); refresh(); }
+    });
     return () => { live.current = false; clearInterval(t); sub.remove(); };
   }, [refresh]);
 
@@ -65,10 +71,12 @@ export function useOfferRing({ onJobsChanged }: { onJobsChanged: () => void }) {
   const waiting = offers.filter((o) => !silenced.has(String(o._id)));
   useEffect(() => {
     if (!waiting.length || !foreground) return undefined;
+    // full device volume while it rings (media volume is put back afterwards)
+    OfferOverlay.raiseVolume();
     ringOnce();
     const t = setInterval(ringOnce, RING_EVERY_MS);
     onJobsChanged();
-    return () => { clearInterval(t); Vibration.cancel(); };
+    return () => { clearInterval(t); Vibration.cancel(); OfferOverlay.restoreVolume(); };
   }, [waiting.length, foreground]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const silence = () => setSilenced(new Set(offers.map((o) => String(o._id))));

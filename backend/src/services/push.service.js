@@ -46,13 +46,32 @@ const LINKS = {
 const URGENT = ['offer', 'assignment', 'new_call'];
 const linkFor = (role, type) => LINKS[type]?.[role] || HOME[role] || '/';
 
+const strings = (data) => Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)]));
+const webAlert = (title, body, type) => ({ title, body, icon: '/favicon.svg', ...(URGENT.includes(type) && { requireInteraction: true, vibrate: [400, 200, 400, 200, 400], tag: `${type}`, renotify: true }) });
+
+/**
+ * Engineer job offer. Android: data-only, so the engineer app's background task wakes even when the app was killed
+ * and rings + shows the offer card itself (Apps/EngineerApp/src/features/offerAlerts.tsx). The data has no
+ * `title` / `body` keys on purpose: with them expo-notifications would also show a plain notification.
+ * Web panel and iOS still get a normal alert from their own blocks.
+ */
+const buildOfferMessage = (tokens, { title, body, data }, role) => ({
+  tokens,
+  data: { ...strings(data), link: linkFor(role, data?.type), offerTitle: String(title), offerBody: String(body || '') },
+  android: { priority: 'high', ttl: 10 * 60 * 1000 },
+  apns: { headers: { 'apns-priority': '10' }, payload: { aps: { alert: { title, body }, sound: 'default' } } },
+  webpush: { headers: { Urgency: 'high' }, notification: webAlert(title, body, data?.type) },
+});
+
 /** FCM message body with per-platform options so Android/iOS/web all show it as a high-priority alert. */
-const buildMessage = (tokens, { title, body, data }, role) => ({
+const buildMessage = (tokens, payload, role) => (role === 'engineer' && payload.data?.type === 'offer' ? buildOfferMessage(tokens, payload, role) : buildAlertMessage(tokens, payload, role));
+
+const buildAlertMessage = (tokens, { title, body, data }, role) => ({
   tokens,
   notification: { title, body },
-  data: { ...Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)])), link: linkFor(role, data?.type), title: String(title), body: String(body || '') },
-  // Engineer app: offers/assignments go to its 'offers' channel, which rings with the bundled ring.wav (Apps/shared/lib/push.ts)
-  android: { priority: 'high', notification: role === 'engineer' && ['offer', 'assignment'].includes(data?.type) ? { channelId: 'offers', sound: 'ring' } : { channelId: 'servoshakti', sound: 'default' } },
+  data: { ...strings(data), link: linkFor(role, data?.type), title: String(title), body: String(body || '') },
+  // Engineer app: assignments go to its 'offers' channel, which rings with the bundled ring.wav (Apps/shared/lib/push.ts)
+  android: { priority: 'high', notification: role === 'engineer' && data?.type === 'assignment' ? { channelId: 'offers', sound: 'ring' } : { channelId: 'servoshakti', sound: 'default' } },
   apns: { headers: { 'apns-priority': '10' }, payload: { aps: { sound: 'default' } } },
   webpush: { headers: { Urgency: 'high' }, notification: { icon: '/favicon.svg', ...(URGENT.includes(data?.type) && { requireInteraction: true, vibrate: [400, 200, 400, 200, 400], tag: `${data.type}` , renotify: true }) } },
 });
@@ -89,6 +108,23 @@ async function sendPushToAccounts(accountIds, payload) {
   }
 }
 
+/**
+ * Silent data-only push to engineers' phones (no alert anywhere), e.g. "offer_closed" so a ringing offer card
+ * disappears at once when someone else accepted or it expired.
+ */
+async function sendSilentToEngineers(engineerIds, data) {
+  const firebaseApp = getApp();
+  const ids = [...new Set((engineerIds || []).filter(Boolean).map(String))];
+  if (!firebaseApp || !ids.length) return;
+  const Model = MODEL_BY_ROLE.engineer;
+  const accounts = await Model.find({ _id: { $in: ids }, fcmTokens: { $exists: true, $ne: [] } }).select('+fcmTokens').lean();
+  const tokens = [...new Set(accounts.flatMap((a) => a.fcmTokens))];
+  const messaging = getMessaging(firebaseApp);
+  for (let i = 0; i < tokens.length; i += FCM_BATCH_SIZE) {
+    await messaging.sendEachForMulticast({ tokens: tokens.slice(i, i + FCM_BATCH_SIZE), data: strings(data), android: { priority: 'high', ttl: 5 * 60 * 1000 } });
+  }
+}
+
 /** Admin broadcast: every active account of the given roles that has a saved token. */
 async function sendPushToRoles(roles, payload) {
   if (!getApp()) return;
@@ -116,4 +152,4 @@ async function unregisterToken(role, accountId, token) {
   await Model.findByIdAndUpdate(accountId, { $pull: { fcmTokens: token } });
 }
 
-module.exports = { sendPushToAccounts, sendPushToRoles, registerToken, unregisterToken };
+module.exports = { sendPushToAccounts, sendPushToRoles, sendSilentToEngineers, registerToken, unregisterToken };
