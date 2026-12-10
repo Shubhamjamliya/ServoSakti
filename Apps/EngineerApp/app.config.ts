@@ -101,13 +101,14 @@ const config: ExpoConfig = {
     // Google Maps on Android needs a key (Maps SDK for Android) set as an EAS environment variable; iOS uses Apple Maps.
     ['react-native-maps', { androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_KEY }],
     // FCM push on Android (google-services.json). Channels 'servoshakti' (updates) and 'offers' (job assigned, ring.wav)
-    // match the channelId the backend sends. Job offers come data-only and ring natively on 'offers_v2' with
-    // offer_ring.wav (modules/offer-overlay). Both sounds are bundled as notification sounds (res/raw).
+    // match the channelId the backend sends. Job offers come data-only and ring natively on 'offers_v3' /
+    // 'offers_v3_quiet' with
+    // offer_ring.mp3 (modules/offer-overlay; the app's current copy is played, this bundled one is the fallback).
     ['expo-notifications', {
       icon: './assets/notification-icon.png',
       color: '#1456d8',
       defaultChannel: 'servoshakti',
-      sounds: ['./assets/sounds/ring.wav', './assets/sounds/offer_ring.wav'],
+      sounds: ['./assets/sounds/ring.wav', './assets/sounds/offer_ring.mp3'],
     }],
     ['expo-build-properties', { android: { usesCleartextTraffic: !IS_PROD } }],
   ],

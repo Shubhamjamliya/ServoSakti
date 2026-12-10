@@ -15,8 +15,9 @@ Reference: `frontend/src/shared/lib/useOfferRing.js`
 - **USE INSTEAD:**
   - **Background / killed / locked (Android, app 1.1.0+):** the backend sends offers as **data-only** high-priority FCM
     messages. The expo-notifications background task wakes the app and the native module
-    `Apps/EngineerApp/modules/offer-overlay` rings with an **insistent** notification on channel `offers_v2`
-    (bundled `offer_ring.wav`, ringer volume, shown on the lock screen, cancelled at expiry) and shows the offer card
+    `Apps/EngineerApp/modules/offer-overlay` rings at ringer volume until answered / muted / expired, also on the lock
+    screen: with the card allowed it loops the app's `offer_ring.mp3` itself next to a quiet notification
+    (`offers_v3_quiet`); otherwise an **insistent** notification on `offers_v3` with the bundled copy. It shows the offer card
     over other apps with Accept / Reject / Mute.
   - **`SYSTEM_ALERT_WINDOW` ("Display over other apps") is allowed this way:** it is a special permission the engineer
     turns on in system settings. Explain why first (Home → "Don't miss job offers" card), open

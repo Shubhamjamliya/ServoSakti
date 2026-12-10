@@ -48,6 +48,9 @@ class OfferOverlayModule : Module() {
 
     Function("configure") { apiUrl: String?, token: String? -> OfferOverlay.configure(context, apiUrl, token) }
 
+    // file:// uri of the ring the app ships (changes with OTA updates); null = the sound bundled in the APK
+    Function("setRingSound") { uri: String? -> OfferOverlay.setRingSound(context, uri) }
+
     // Called by the background push task. Network on the module's background queue; UI is posted to the main thread.
     AsyncFunction("sync") { OfferOverlay.sync(context) }
 

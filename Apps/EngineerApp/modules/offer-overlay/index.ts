@@ -7,6 +7,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 
 type Native = {
   configure(apiUrl: string | null, token: string | null): void;
+  setRingSound(uri: string | null): void;
   sync(): Promise<void>;
   dismiss(): void;
   manufacturer(): string;
@@ -25,6 +26,7 @@ const native = Platform.OS === 'android' ? requireOptionalNativeModule<Native>('
 export const OfferOverlay = {
   available: !!native,
   configure: (apiUrl: string | null, token: string | null) => native?.configure(apiUrl, token),
+  setRingSound: (uri: string | null) => native?.setRingSound(uri),
   sync: () => native?.sync() ?? Promise.resolve(),
   dismiss: () => native?.dismiss(),
   manufacturer: () => native?.manufacturer() ?? '',

@@ -13,10 +13,13 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -41,15 +44,19 @@ import kotlin.concurrent.thread
  *
  * A data-only FCM push ("offer" / "offer_closed") wakes the app's background notification task, which calls [sync].
  * [sync] asks the server for the engineer's open offers (GET /dispatch/offers) and then:
- *  - rings: an insistent notification on channel [CHANNEL] (offer_ring.wav, ringer volume) that repeats until the
- *    offer is answered, muted, opened or expires. It shows on the lock screen too.
+ *  - rings until the offer is answered, muted, opened or expires, also on the lock screen. With the card allowed, this
+ *    object loops the ring itself at ringer volume from the file the app hands over ([setRingSound]; an OTA update can
+ *    change it) next to a quiet notification on [CHANNEL_QUIET]. Without the card the app may be closed again in the
+ *    background, so the notification on [CHANNEL] rings by itself instead (bundled raw/offer_ring, insistent).
  *  - shows a card over other apps (needs "Display over other apps"): Accept / Reject / Mute, tap opens the app.
  *    Android keeps overlays under the lock screen, so after unlocking the card is already there.
  * When the app is on screen it does neither: the app's own pop-up (OfferPopup) handles offers.
  */
 object OfferOverlay {
   private const val PREFS = "aftenza_offer_overlay"
-  const val CHANNEL = "offers_v2"
+  // Channels can never change their sound once created on a phone: a new bundled sound needs new ids.
+  const val CHANNEL = "offers_v3"
+  const val CHANNEL_QUIET = "offers_v3_quiet"
   private const val NOTIFICATION_ID = 7301
   private const val SCHEME = "aftenza-engineer"
 
@@ -59,8 +66,16 @@ object OfferOverlay {
   private var tick: Runnable? = null
   private var muted = false
   private var savedMusicVolume = -1
+  private var player: MediaPlayer? = null
+  private var vibrating: Vibrator? = null
+  private val stopAtExpiry = Runnable { stopPlayer() }
 
   // ---- session (the app hands over its API url and login token; cleared at logout) ----
+
+  /** Ring for offers: a file:// uri of the app's current sound asset, or null for the bundled raw/offer_ring. */
+  fun setRingSound(ctx: Context, uri: String?) {
+    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("ringUri", uri).apply()
+  }
 
   fun configure(ctx: Context, apiUrl: String?, token: String?) {
     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -135,32 +150,81 @@ object OfferOverlay {
 
   // ---- ringing notification ----
 
-  private fun ensureChannel(ctx: Context, nm: NotificationManager) {
+  private val ringAttributes: AudioAttributes = AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+    .build()
+
+  private fun bundledRing(ctx: Context): Uri = Uri.parse("android.resource://${ctx.packageName}/raw/offer_ring")
+
+  private fun ensureChannels(ctx: Context, nm: NotificationManager) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    if (nm.getNotificationChannel(CHANNEL) != null) return
-    val ch = NotificationChannel(CHANNEL, "Job offer alerts", NotificationManager.IMPORTANCE_HIGH)
-    ch.description = "Rings until you accept or reject a new job offer"
-    ch.setSound(
-      Uri.parse("android.resource://${ctx.packageName}/raw/offer_ring"),
-      AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .build()
-    )
-    ch.enableVibration(true)
-    ch.vibrationPattern = longArrayOf(0, 700, 400, 700, 400, 700)
-    ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-    nm.createNotificationChannel(ch)
+    if (nm.getNotificationChannel(CHANNEL) == null) {
+      val ch = NotificationChannel(CHANNEL, "Job offer alerts", NotificationManager.IMPORTANCE_HIGH)
+      ch.description = "Rings until you accept or reject a new job offer"
+      ch.setSound(bundledRing(ctx), ringAttributes)
+      ch.enableVibration(true)
+      ch.vibrationPattern = longArrayOf(0, 700, 400, 700, 400, 700)
+      ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+      nm.createNotificationChannel(ch)
+    }
+    if (nm.getNotificationChannel(CHANNEL_QUIET) == null) {
+      val ch = NotificationChannel(CHANNEL_QUIET, "Job offers (app rings)", NotificationManager.IMPORTANCE_HIGH)
+      ch.description = "Shows a new job offer while the app plays the ring itself"
+      ch.setSound(null, null)
+      ch.enableVibration(false)
+      ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+      nm.createNotificationChannel(ch)
+    }
+  }
+
+  /** Loops the ring (the app's current sound file, else the bundled one) at ringer volume and vibrates, until stopped. */
+  private fun startPlayer(ctx: Context, untilMs: Long?) {
+    stopPlayer()
+    val custom = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ringUri", null)
+    val sources = listOfNotNull(custom?.let { Uri.parse(it) }, bundledRing(ctx))
+    for (source in sources) {
+      val mp = MediaPlayer()
+      try {
+        mp.setAudioAttributes(ringAttributes)
+        mp.setDataSource(ctx, source)
+        mp.isLooping = true
+        mp.prepare()
+        mp.start()
+        player = mp
+        break
+      } catch (_: Exception) {
+        mp.release()
+      }
+    }
+    val v = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    if (v != null) {
+      val pattern = longArrayOf(0, 700, 500, 700, 1500)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+      else v.vibrate(pattern, 0)
+      vibrating = v
+    }
+    if (untilMs != null && untilMs > 0) main.postDelayed(stopAtExpiry, untilMs)
+  }
+
+  private fun stopPlayer() {
+    main.removeCallbacks(stopAtExpiry)
+    player?.let { runCatching { it.stop() }; it.release() }
+    player = null
+    vibrating?.cancel()
+    vibrating = null
   }
 
   private fun ring(ctx: Context, offer: JSONObject) {
     val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    ensureChannel(ctx, nm)
+    ensureChannels(ctx, nm)
+    // with the card allowed the process stays alive while it is on screen, so the app can play the ring itself
+    val selfPlayed = canDraw(ctx)
     val sr = offer.optJSONObject("sr") ?: JSONObject()
     val title = if (offer.optInt("priority", 2) == 0) "Job assigned to you" else "New job offer"
     val text = listOf(offer.optString("srNumber"), jobName(sr, offer), sr.optString("city")).filter { it.isNotBlank() }.joinToString(" · ")
     val icon = ctx.resources.getIdentifier("notification_icon", "drawable", ctx.packageName).takeIf { it != 0 } ?: ctx.applicationInfo.icon
-    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx)
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, if (selfPlayed) CHANNEL_QUIET else CHANNEL) else Notification.Builder(ctx)
     builder.setSmallIcon(icon)
       .setColor(Color.parseColor("#1456d8"))
       .setContentTitle(title)
@@ -171,17 +235,18 @@ object OfferOverlay {
       .setContentIntent(openAppIntent(ctx))
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       builder.setPriority(Notification.PRIORITY_MAX)
-        .setSound(Uri.parse("android.resource://${ctx.packageName}/raw/offer_ring"))
-        .setVibrate(longArrayOf(0, 700, 400, 700, 400, 700))
+      if (!selfPlayed) builder.setSound(bundledRing(ctx)).setVibrate(longArrayOf(0, 700, 400, 700, 400, 700))
     }
     val left = expiresAt(offer)?.let { it - System.currentTimeMillis() }
     if (left != null && left > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setTimeoutAfter(left)
     val n = builder.build()
-    n.flags = n.flags or Notification.FLAG_INSISTENT // repeat the sound until it is answered / muted / expires
+    if (!selfPlayed) n.flags = n.flags or Notification.FLAG_INSISTENT // repeat the sound until it is answered / muted / expires
     try { nm.notify(NOTIFICATION_ID, n) } catch (_: SecurityException) { /* notifications not allowed */ }
+    if (selfPlayed) startPlayer(ctx, left)
   }
 
   private fun stopRinging(ctx: Context) {
+    stopPlayer()
     (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
   }
 

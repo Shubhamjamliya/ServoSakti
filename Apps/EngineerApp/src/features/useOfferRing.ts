@@ -4,6 +4,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import { api } from '@aftenza/shared/lib/api';
 import { useSocket } from '@aftenza/shared/lib/socket';
 import { OfferOverlay } from '../../modules/offer-overlay';
+import { OFFER_RING } from './offerAlerts';
 
 /**
  * Rings like a phone while a job offer is waiting, and plays a short chime for a new assignment / new call.
@@ -12,14 +13,15 @@ import { OfferOverlay } from '../../modules/offer-overlay';
  * every 15 s, so the ring stops by itself once the offer is accepted, declined or expires.
  */
 const POLL_MS = 15000;
-const RING_EVERY_MS = 3000;
+const VIBRATE_EVERY_MS = 3000;
 
 let ring: AudioPlayer | null = null;
 let chimePlayer: AudioPlayer | null = null;
 const players = () => {
   if (!ring) {
     setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
-    ring = createAudioPlayer(require('../../assets/sounds/ring.wav'));
+    ring = createAudioPlayer(OFFER_RING);
+    ring.loop = true;
     chimePlayer = createAudioPlayer(require('../../assets/sounds/chime.wav'));
   }
   return { ring: ring!, chime: chimePlayer! };
@@ -28,7 +30,8 @@ const players = () => {
 const play = (p: AudioPlayer) => {
   try { p.seekTo(0); p.play(); } catch { /* audio unavailable: vibration still works */ }
 };
-const ringOnce = () => { play(players().ring); Vibration.vibrate([0, 400, 200, 400]); };
+const vibrate = () => Vibration.vibrate([0, 400, 200, 400]);
+const stopRing = () => { try { players().ring.pause(); } catch { /* audio unavailable */ } };
 export const chime = () => { play(players().chime); Vibration.vibrate(200); };
 
 export function useOfferRing({ onJobsChanged }: { onJobsChanged: () => void }) {
@@ -67,16 +70,17 @@ export function useOfferRing({ onJobsChanged }: { onJobsChanged: () => void }) {
     },
   });
 
-  // ring every 3 s while an offer nobody silenced is waiting and the app is on screen
+  // ring (looping) while an offer nobody silenced is waiting and the app is on screen
   const waiting = offers.filter((o) => !silenced.has(String(o._id)));
   useEffect(() => {
     if (!waiting.length || !foreground) return undefined;
     // full device volume while it rings (media volume is put back afterwards)
     OfferOverlay.raiseVolume();
-    ringOnce();
-    const t = setInterval(ringOnce, RING_EVERY_MS);
+    play(players().ring); // loops until stopped
+    vibrate();
+    const t = setInterval(vibrate, VIBRATE_EVERY_MS);
     onJobsChanged();
-    return () => { clearInterval(t); Vibration.cancel(); OfferOverlay.restoreVolume(); };
+    return () => { clearInterval(t); stopRing(); Vibration.cancel(); OfferOverlay.restoreVolume(); };
   }, [waiting.length, foreground]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const silence = () => setSilenced(new Set(offers.map((o) => String(o._id))));

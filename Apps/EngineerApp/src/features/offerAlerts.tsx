@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform, Pressable, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Asset } from 'expo-asset';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { BellRing, CheckCircle2, ChevronRight } from 'lucide-react-native';
@@ -21,6 +22,23 @@ import { OfferOverlay } from '../../modules/offer-overlay';
 
 export const OFFER_PUSH_TASK = 'aftenza-offer-push';
 
+/**
+ * The job-offer ring, used in the app and (handed to the native side as a file) while the app is closed.
+ * To change it, replace this file and publish an OTA update: no new APK needed. The copy bundled in the APK
+ * (res/raw/offer_ring via app.config sounds) is only the fallback when the app ring cannot be played.
+ */
+export const OFFER_RING = require('../../assets/sounds/offer_ring.mp3');
+
+async function handOverRing() {
+  try {
+    const asset = Asset.fromModule(OFFER_RING);
+    await asset.downloadAsync();
+    OfferOverlay.setRingSound(asset.localUri?.startsWith('file:') ? asset.localUri : null);
+  } catch {
+    OfferOverlay.setRingSound(null);
+  }
+}
+
 // Must be defined at module scope, before the app renders: the root layout imports this file.
 if (Platform.OS === 'android') {
   TaskManager.defineTask(OFFER_PUSH_TASK, async () => {
@@ -38,6 +56,7 @@ export function OfferAlertsBridge() {
     if (!OfferOverlay.available) return;
     if (user) {
       OfferOverlay.configure(apiUrl(), getSession().token);
+      handOverRing();
       Notifications.registerTaskAsync(OFFER_PUSH_TASK).catch(() => {});
     } else {
       OfferOverlay.configure(null, null);
