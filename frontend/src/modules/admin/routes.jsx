@@ -29,6 +29,7 @@ import Withdrawals from './pages/Withdrawals.jsx';
 import Wallets from './pages/Wallets.jsx';
 import QrTags from './pages/QrTags.jsx';
 import QuoteApprovals from './pages/QuoteApprovals.jsx';
+import LegalPages from './pages/LegalPages.jsx';
 
 export const adminRoutes = (
   <Route path="/admin" element={<AppLayout panel="admin" />}>
@@ -64,6 +65,7 @@ export const adminRoutes = (
     <Route path="mis" element={<Mis />} />
     <Route path="broadcast" element={<Broadcast />} />
     <Route path="settings" element={<Settings />} />
+    <Route path="legal-pages" element={<LegalPages />} />
     <Route path="business-setup" element={<BusinessSetup />} />
     <Route path="customer-app" element={<CustomerApp />} />
     <Route path="developer" element={<DeveloperSettings />} />

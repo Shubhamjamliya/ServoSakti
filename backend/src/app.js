@@ -29,6 +29,7 @@ const refundRoutes = require('./routes/refund.routes');
 const couponRoutes = require('./routes/coupon.routes');
 const qrRoutes = require('./routes/qr.routes');
 const aiRoutes = require('./routes/ai.routes');
+const contentRoutes = require('./routes/content.routes');
 
 const sys = require('./controllers/system.controller');
 
@@ -68,6 +69,7 @@ app.use('/api/refunds', refundRoutes);
 app.use('/api/coupons', couponRoutes);
 app.use('/api/maps', mapsRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/content', contentRoutes);
 
 app.use((req, res) => res.status(404).json({ message: 'Not found' }));
 app.use(errorHandler);

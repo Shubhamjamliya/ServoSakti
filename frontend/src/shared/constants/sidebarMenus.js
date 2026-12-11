@@ -92,6 +92,7 @@ export const sidebarMenus = {
       link('Business Setup', 'Briefcase', '/admin/business-setup'),
       link('Customer App', 'Smartphone', '/admin/customer-app'),
       link('Settings', 'Settings', '/admin/settings'),
+      link('Legal Pages', 'FileCheck', '/admin/legal-pages'),
       link('Developer Settings', 'Code', '/admin/developer'),
     ]),
   ],

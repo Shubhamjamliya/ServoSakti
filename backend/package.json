@@ -12,7 +12,8 @@
     "seed:customer": "node scripts/seedCustomerDemo.js",
     "seed:banners": "node scripts/seedBanners.js",
     "db:reset": "node scripts/resetDb.js",
-    "seed:pricing": "node scripts/seedPricing.js"
+    "seed:pricing": "node scripts/seedPricing.js",
+    "seed:content": "node scripts/seedContent.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
