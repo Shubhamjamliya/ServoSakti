@@ -6,7 +6,8 @@ import { vendorRoutes } from './modules/vendor/routes.jsx';
 import { adminRoutes } from './modules/admin/routes.jsx';
 import { engineerRoutes } from './modules/engineer/routes.jsx';
 import { customerRoutes } from './modules/customer/routes.jsx';
-import { About, DeleteAccount, EngineerPrivacy, EngineerSupport, EngineerTerms } from './modules/public/PublicPages.jsx';
+import { DeleteAccount, EngineerPrivacy, EngineerSupport, EngineerTerms } from './modules/public/PublicPages.jsx';
+import About from './modules/public/AboutPage.jsx';
 
 /**
  * QR sticker link (<site>/p/<code>) read by a phone camera / Google Lens: always the customer side (login first if
