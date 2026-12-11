@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import { BadgeCheck, Clock, Database, FileCheck2, Mail, Phone, ShieldCheck, Trash2, Wallet } from 'lucide-react';
+import { BadgeCheck, Clock, Database, ExternalLink, FileCheck2, Mail, Phone, ShieldCheck, Trash2, Wallet, Wrench } from 'lucide-react';
 import { ContentBody, useContentPage } from './contentPage';
 
 /**
@@ -8,7 +8,7 @@ import { ContentBody, useContentPage } from './contentPage';
  */
 
 const PHONE = '+91 1800 200 4567';
-const EMAIL = 'support@aftenza.com';
+const EMAIL = 'servoshaktiapp@gmail.com'; // receives support and account-deletion requests
 const APPS = { customer: 'Aftenza', engineer: 'Aftenza Engineer' };
 
 function Shell({ app = 'Aftenza Engineer', title, subtitle, children }) {
@@ -145,6 +145,54 @@ export function DeleteAccount() {
         },
       ]} />
       <a href={`mailto:${EMAIL}?subject=${subject}&body=${body}`} className="block rounded-xl bg-[#1456d8] px-4 py-3 text-center text-[14px] font-semibold text-white">Email a deletion request</a>
+      <Contact />
+    </Shell>
+  );
+}
+
+const ABOUT_APPS = [
+  {
+    key: 'customer', name: 'Aftenza', pkg: 'com.aftenza.customer',
+    text: 'For owners of appliances and equipment at home, office, factory, gym or hospital. Register your products, keep warranty and invoices in one place, book a verified engineer, approve the repair quote in the app, pay online and track the visit live.',
+    links: [['Terms & Conditions', '/customer/terms'], ['Privacy Policy', '/customer/privacy'], ['Help & Support', '/customer/support'], ['Delete account', '/delete-account/customer']],
+  },
+  {
+    key: 'engineer', name: 'Aftenza Engineer', pkg: 'com.aftenza.engineer',
+    text: 'For verified service engineers and service-company technicians. Get nearby job offers, navigate to the site, verify the product, send quotes, file the service report and get paid to your wallet.',
+    links: [['Terms & Conditions', '/engineer/terms'], ['Privacy Policy', '/engineer/privacy'], ['Help & Support', '/engineer/support'], ['Delete account', '/delete-account/engineer']],
+  },
+];
+
+/**
+ * /about/customer and /about/engineer: one app's page for its Play Store "Website" link; /about shows both.
+ * Who we are, what the app does and every policy link.
+ */
+export function About() {
+  const { app } = useParams();
+  const apps = ABOUT_APPS.filter((a) => !app || a.key === app);
+  const one = apps.length === 1 ? apps[0] : null;
+  return (
+    <Shell app={one?.name || 'Aftenza'} title={`About ${one?.name || 'Aftenza'}`} subtitle="Warranty, service and repairs for your appliances and equipment">
+      <section className="space-y-2 rounded-2xl border border-[#e5ebf5] bg-white p-4">
+        <h2 className="flex items-center gap-2 text-[14.5px] font-bold text-[#0b1324]"><Wrench className="h-4 w-4 text-[#1456d8]" />What we do</h2>
+        <p className="text-[13px] leading-relaxed text-[#5d667a]">
+          Aftenza connects product owners with verified service engineers and authorised service companies for installation, servicing and
+          repair of electrical, electronic and machinery products. Every visit, quote, bill and warranty record stays in the app, so customers
+          get transparent prices and engineers get paid on time.
+        </p>
+      </section>
+      {apps.map((a) => (
+        <section key={a.key} className="space-y-2 rounded-2xl border border-[#e5ebf5] bg-white p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[15px] font-bold text-[#0b1324]">{a.name}</h2>
+            <a href={`https://play.google.com/store/apps/details?id=${a.pkg}`} className="flex items-center gap-1 text-[12px] font-semibold text-[#1456d8]">Google Play <ExternalLink className="h-3.5 w-3.5" /></a>
+          </div>
+          <p className="text-[13px] leading-relaxed text-[#5d667a]">{a.text}</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            {a.links.map(([label, href]) => <a key={href} href={href} className="rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[12px] font-semibold text-[#344054] hover:bg-[#f8fafc]">{label}</a>)}
+          </div>
+        </section>
+      ))}
       <Contact />
     </Shell>
   );

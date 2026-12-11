@@ -23,3 +23,6 @@ Apps/*/web-build/
 branch_structure.json
 temp_auto_push.bat
 temp_interactive_push.bat
+
+# Gradle build cache (machine-generated)
+.gradle/

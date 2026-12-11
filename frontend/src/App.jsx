@@ -6,7 +6,7 @@ import { vendorRoutes } from './modules/vendor/routes.jsx';
 import { adminRoutes } from './modules/admin/routes.jsx';
 import { engineerRoutes } from './modules/engineer/routes.jsx';
 import { customerRoutes } from './modules/customer/routes.jsx';
-import { DeleteAccount, EngineerPrivacy, EngineerSupport, EngineerTerms } from './modules/public/PublicPages.jsx';
+import { About, DeleteAccount, EngineerPrivacy, EngineerSupport, EngineerTerms } from './modules/public/PublicPages.jsx';
 
 /**
  * QR sticker link (<site>/p/<code>) read by a phone camera / Google Lens: always the customer side (login first if
@@ -28,6 +28,8 @@ export default function App() {
       <Route path="/engineer/privacy" element={<EngineerPrivacy />} />
       <Route path="/engineer/support" element={<EngineerSupport />} />
       <Route path="/delete-account/:app" element={<DeleteAccount />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/about/:app" element={<About />} />
       {oemRoutes}
       {vendorRoutes}
       {adminRoutes}
