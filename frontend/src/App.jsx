@@ -6,6 +6,7 @@ import { vendorRoutes } from './modules/vendor/routes.jsx';
 import { adminRoutes } from './modules/admin/routes.jsx';
 import { engineerRoutes } from './modules/engineer/routes.jsx';
 import { customerRoutes } from './modules/customer/routes.jsx';
+import { DeleteAccount, EngineerPrivacy, EngineerSupport, EngineerTerms } from './modules/public/PublicPages.jsx';
 
 /**
  * QR sticker link (<site>/p/<code>) read by a phone camera / Google Lens: always the customer side (login first if
@@ -22,6 +23,11 @@ export default function App() {
       {Object.entries(AUTH_ROLES).map(([portal, r]) => (
         <Route key={portal} path={`${r.base}/login`} element={<Login portal={portal} />} />
       ))}
+      {/* public pages for the store listings (no login) */}
+      <Route path="/engineer/terms" element={<EngineerTerms />} />
+      <Route path="/engineer/privacy" element={<EngineerPrivacy />} />
+      <Route path="/engineer/support" element={<EngineerSupport />} />
+      <Route path="/delete-account/:app" element={<DeleteAccount />} />
       {oemRoutes}
       {vendorRoutes}
       {adminRoutes}
