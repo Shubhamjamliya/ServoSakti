@@ -37,29 +37,53 @@ const YesNo = ({ label, value, onChange, yes, no, hint }) => (
   </div>
 );
 
-const slabsText = (slabs = []) => slabs.map((x) => `${x.fromKm}-${x.toKm}:${x.amount}`).join(', ');
-const parseSlabs = (text) => String(text).split(',').map((part) => {
-  const m = part.trim().match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)$/);
-  return m && { fromKm: Number(m[1]), toKm: Number(m[2]), amount: Number(m[3]) };
-}).filter(Boolean);
-
 /** Customer pricing, payment, cancellation and plan rules (Setting.pricing). */
 function PricingSettings({ p, onChange }) {
   const set = (k, v) => onChange({ ...p, [k]: v });
-  const [slabs, setSlabs] = useState(slabsText(p.distanceSlabs));
   const sur = p.slotSurcharges || {};
+  const com = p.commission || {};
+  const setCom = (k, v) => set('commission', { ...com, [k]: v });
   return (
     <>
       <Card>
-        <CardHeader><CardTitle>Customer charges</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Visit charge & quotes</CardTitle></CardHeader>
         <CardContent className="space-y-4">
+          <Num label="Default visit charge (₹)" value={p.defaultVisitCharge} onChange={(v) => set('defaultVisitCharge', v)} hint="Paid at booking for every repair and every product not in the list. Set a different amount per zone in Operations → Service Zones; zones without one use this." />
           <div className="space-y-1.5">
-            <Label>Distance slabs (from-to km : ₹)</Label>
-            <Input value={slabs} onChange={(e) => setSlabs(e.target.value)} onBlur={() => set('distanceSlabs', parseSlabs(slabs))} placeholder="0-10:0, 10-20:100, 20-40:250" />
-            <p className="text-xs text-neutral-500">Measured from the centre of the customer's service zone, so the price is shown before an engineer is assigned.</p>
+            <Label>Visit charge when the customer approves the repair</Label>
+            <NativeSelect value={p.visitChargeOnApproval || 'deduct'} onChange={(e) => set('visitChargeOnApproval', e.target.value)}>
+              <option value="deduct">Deducted from the repair bill (the bill is never below the visit charge)</option>
+              <option value="add">Charged on top of the repair</option>
+            </NativeSelect>
           </div>
-          <Num label="Beyond the last slab (₹ per km, 0 = not serviceable)" value={p.outstationPerKm} onChange={(v) => set('outstationPerKm', v)} />
-          <YesNo label="Distance charge under warranty / AMC / CMC" value={p.distanceUnderCoverage} onChange={(v) => set('distanceUnderCoverage', v)} yes="Customer still pays it" no="Free for covered customers" />
+          <Num label="Quotes above this need admin approval (₹, with GST; 0 = never)" value={p.quoteApprovalLimit} onChange={(v) => set('quoteApprovalLimit', v)} hint="The quote waits in Operations → Quote Approvals before the customer sees it." />
+          <Num label="Customer must answer a quote within (min)" value={p.approvalWindowMinutes} onChange={(v) => set('approvalWindowMinutes', v)} hint="No answer in time = same as rejected: the visit ends with only the visit charge." />
+          <div className="grid grid-cols-2 gap-4">
+            <Num label="Alert: rejected quotes per engineer in 30 days" value={p.rejectedQuoteAlert} onChange={(v) => set('rejectedQuoteAlert', v)} />
+            <Num label="Alert: jobs given back per engineer in 30 days" value={p.releaseAlert} onChange={(v) => set('releaseAlert', v)} />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Aftenza commission</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <Num label="Independent engineers (%)" value={com.independentPercent} onChange={(v) => setCom('independentPercent', v)} />
+            <Num label="Service companies (%)" value={com.vendorPercent} onChange={(v) => setCom('vendorPercent', v)} />
+          </div>
+          <Num label="On parts (%)" value={com.partsPercent} onChange={(v) => setCom('partsPercent', v)} hint="Engineers / companies buy the parts, so they are usually passed on at the listed price (0%)." />
+          <p className="text-xs text-neutral-500">
+            Every job pays the engineer (independent) or the service company its value minus this commission: the visit charge when a quote is rejected,
+            or the full approved bill. Warranty / AMC / CMC jobs are paid the same way on their full value — the OEM pays Aftenza through the monthly claim.
+            Company engineers are paid by their company.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Slot charges & discounts</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <Num label="Same-day slot (₹)" value={sur.same_day} onChange={(v) => set('slotSurcharges', { ...sur, same_day: v })} />
             <Num label="Urgent slot (₹)" value={sur.urgent} onChange={(v) => set('slotSurcharges', { ...sur, urgent: v })} />
@@ -72,7 +96,6 @@ function PricingSettings({ p, onChange }) {
             <Label>Holidays (charged like Sunday)</Label>
             <Input value={(p.holidays || []).join(', ')} onChange={(e) => set('holidays', e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} placeholder="2026-12-25, 2027-01-26" />
           </div>
-          <Num label="Engineer's share of slot surcharges (%)" value={p.surchargeEngineerShare} onChange={(v) => set('surchargeEngineerShare', v)} />
           <Num label="Prepaid discount (% of service + add-ons)" value={p.prepaidDiscountPercent} onChange={(v) => set('prepaidDiscountPercent', v)} />
         </CardContent>
       </Card>
@@ -80,7 +103,6 @@ function PricingSettings({ p, onChange }) {
       <Card>
         <CardHeader><CardTitle>Payments, cancellations & visits</CardTitle></CardHeader>
         <CardContent className="grid grid-cols-2 gap-4">
-          <Num label="Revised price expires after (min)" value={p.approvalWindowMinutes} onChange={(v) => set('approvalWindowMinutes', v)} />
           <Num label="Unpaid booking released after (min)" value={p.paymentHoldMinutes} onChange={(v) => set('paymentHoldMinutes', v)} />
           <Num label="Free cancellation until (hours before slot)" value={p.cancellationFreeHours} onChange={(v) => set('cancellationFreeHours', v)} />
           <Num label="Late cancellation fee (₹)" value={p.cancellationFee} onChange={(v) => set('cancellationFee', v)} />

@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 const ref = (r) => ({ type: Schema.Types.ObjectId, ref: r });
+const { PRODUCT_AREAS, PRODUCT_GROUPS } = require('../constants');
 
 const schema = new Schema({
   customerId: { ...ref('Customer'), index: true },
@@ -9,6 +10,8 @@ const schema = new Schema({
   warrantyNo: String, brand: String, model: String, serialNumber: { type: String, index: true }, invoiceUrl: String,
   purchaseDate: Date, warrantyStart: Date, warrantyEnd: Date, images: [String], remindersSent: [Number],
   category: String, subtypeId: ref('Subtype'), subtypeName: String,
+  area: { type: String, enum: PRODUCT_AREAS }, group: { type: String, enum: PRODUCT_GROUPS },
+  productTypeName: String, // typed by hand when the product type is not in the list (subtypeId empty until the admin links one)
   // app = bought through Aftenza · oem_registered = added by OEM/admin · self_added = customer added it · transferred = changed owner · engineer_registered = QR sticker registered on site
   source: { type: String, enum: ['app', 'oem_registered', 'self_added', 'transferred', 'engineer_registered'], default: 'self_added' },
   // set once an engineer has checked the nameplate on site; unverified products must prepay the visit charge

@@ -40,10 +40,11 @@ export default function BillView({ bill, showPayments = true, title }: { bill: a
         <View key={l.code} className="flex-row justify-between gap-3 py-1">
           <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
             <Text className="text-[13px]">{l.label}{l.qty > 1 ? ` × ${l.qty}` : ''}</Text>
-            {l.covered && <View className="rounded bg-emerald-50 px-1.5 py-0.5"><Text className="text-[10.5px] font-semibold text-emerald-700">{l.note || 'Covered'}</Text></View>}
+            {(l.covered || l.note) && <View className="rounded bg-emerald-50 px-1.5 py-0.5"><Text className="text-[10.5px] font-semibold text-emerald-700">{l.note || 'Covered'}</Text></View>}
           </View>
           <View className="flex-row items-center gap-1.5">
-            {l.covered && <Text className="text-[13px] text-[#9aa5b8] line-through">{inr(l.listAmount)}</Text>}
+            {/* covered, or the visit charge adjusted in the repair: the full price struck through */}
+            {(l.covered || l.amount < l.unitPrice * (l.qty || 1)) && <Text className="text-[13px] text-[#9aa5b8] line-through">{inr(l.covered ? l.listAmount : l.unitPrice * (l.qty || 1))}</Text>}
             <Text className="text-[13px]">{inr(l.amount)}</Text>
           </View>
         </View>

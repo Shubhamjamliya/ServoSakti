@@ -3,9 +3,13 @@ import { ActivityIndicator, Linking, Pressable, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Camera, ImagePlus, X } from 'lucide-react-native';
 import { uploadFiles } from '@aftenza/shared/lib/api';
+import { socketUrl } from '@aftenza/shared/lib/config';
 import { pickImages, takePhoto } from '@aftenza/shared/lib/pickers';
 import { useToast } from '@aftenza/shared/context/ToastContext';
 import { C, Field, Text } from '@aftenza/shared/ui';
+
+// The local upload provider returns /uploads/<file>; the phone needs the server origin in front of it.
+export const fullUrl = (u: string) => (u.startsWith('/') ? `${socketUrl()}${u}` : u);
 
 /** Evidence photos: take with the camera or choose from the gallery; uploaded at once, kept as URLs. */
 export default function PhotoPicker({ label, urls, onChange, max }: { label: string; urls: string[]; onChange: (u: string[]) => void; max?: number }) {
@@ -26,8 +30,8 @@ export default function PhotoPicker({ label, urls, onChange, max }: { label: str
       <View className="flex-row flex-wrap gap-2">
         {urls.map((u) => (
           <View key={u} className="relative">
-            <Pressable onPress={() => Linking.openURL(u)} className={`${tile} overflow-hidden border border-[#e6ebf3] bg-[#f7f9fd]`}>
-              <Image source={{ uri: u }} contentFit="cover" style={{ width: '100%', height: '100%' }} />
+            <Pressable onPress={() => Linking.openURL(fullUrl(u))} className={`${tile} overflow-hidden border border-[#e6ebf3] bg-[#f7f9fd]`}>
+              <Image source={{ uri: fullUrl(u) }} contentFit="cover" style={{ width: '100%', height: '100%' }} />
             </Pressable>
             <Pressable onPress={() => onChange(urls.filter((x) => x !== u))} accessibilityLabel="Remove photo" className="absolute -right-1.5 -top-1.5 h-5 w-5 items-center justify-center rounded-full bg-slate-800"><X size={12} color="#fff" /></Pressable>
           </View>

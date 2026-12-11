@@ -32,6 +32,14 @@ Shared web helpers live in `frontend/src/shared/` (`lib/api.js`, `push.js`, `use
   `offer_closed`); `src/features/offerAlerts.tsx` background task → native `modules/offer-overlay` rings (insistent,
   channel `offers_v3`; the ring file `assets/sounds/offer_ring.mp3` can change over OTA) and shows the Accept/Reject/Mute card over other apps (`SYSTEM_ALERT_WINDOW`, user-granted).
   Native changes to that module need a new build; JS changes ship OTA.
+- Pricing (client-confirmed Dec 2026, `pricing.service.js`): breakdowns and products not in the list are **visit + quote**
+  — the customer pays the zone's fixed visit charge (`Zone.visitCharge`, else `Setting.pricing.defaultVisitCharge`; no
+  distance pricing), the engineer quotes labour + parts (custom lines allowed) on site, quotes above
+  `pricing.quoteApprovalLimit` go to admin (`quote.status: 'admin_review'`) first, rejected / unanswered = visit charge only.
+  Listed installation / PM keep fixed `PriceCard` prices. Payouts are one **commission %** rule for every job
+  (`pricing.commission`, `settlement.service.js`); rate cards are no longer used for payouts. Products carry `area`,
+  `group` (Electrical / Electronics / Machinery) and optional typed `productTypeName`. AI label scan: `POST /api/ai/scan-label`
+  (`ai.service.js`, Google Gemini REST, key `AI_API`, optional `AI_MODEL`, default `gemini-2.5-flash`).
 - Not done yet: package ids unconfirmed, EAS project ids not created. The web panels' customer/engineer
   modules in `frontend/` are still live — retire them only after the Expo web builds are deployed.
 - Web env vars (panels): `VITE_API_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAP_ID`, `VITE_FIREBASE_*`.

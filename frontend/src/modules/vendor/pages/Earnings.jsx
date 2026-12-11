@@ -40,7 +40,7 @@ export default function Earnings() {
           { key: 'srNumber', label: 'SR' },
           { key: 'engineerName', label: 'Engineer' },
           { key: 'jobType', label: 'Job', render: (r) => `${labelOf(JOB_TYPES, r.jobType)} · ${r.warranty === 'warranty' ? 'W' : 'NW'}`, csv: (r) => r.jobType },
-          { key: 'vendorAmount', label: 'Call amount', render: (r) => (r.rateMissing ? <Badge tone="red">Rate pending</Badge> : inr(r.vendorAmount)) },
+          { key: 'vendorAmount', label: 'Call amount', render: (r) => (r.rateMissing ? <Badge tone="red">No price</Badge> : inr(r.vendorAmount)) },
           { key: 'engineerAmount', label: 'Engineer share', render: (r) => inr(r.engineerAmount) },
           { key: 'platformFee', label: 'Platform fee', render: (r) => inr(r.platformFee) },
           { key: 'approval', label: 'Approval', render: (r) => <Badge>{r.approval[0].toUpperCase() + r.approval.slice(1)}</Badge> },

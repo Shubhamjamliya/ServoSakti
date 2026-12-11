@@ -31,10 +31,10 @@ export default function BillView({ bill, showPayments = true, title }) {
         <div key={l.code} className="flex justify-between gap-3 py-1 text-[13px]">
           <span className="min-w-0">
             <span className="text-[#0b1324]">{l.label}{l.qty > 1 ? ` × ${l.qty}` : ''}</span>
-            {l.covered && <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">{l.note || 'Covered'}</span>}
+            {(l.covered || l.note) && <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">{l.note || 'Covered'}</span>}
           </span>
           <span className="shrink-0">
-            {l.covered && <span className="mr-1.5 text-[#9aa5b8] line-through">{inr(l.listAmount)}</span>}
+            {(l.covered || l.amount < l.unitPrice * (l.qty || 1)) && <span className="mr-1.5 text-[#9aa5b8] line-through">{inr(l.covered ? l.listAmount : l.unitPrice * (l.qty || 1))}</span>}
             {inr(l.amount)}
           </span>
         </div>

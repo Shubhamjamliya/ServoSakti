@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { NativeSelect } from '@/shared/components/ui/input';
+import { useApi } from '@/shared/lib/useApi';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
 import ResourcePage from '@/shared/components/ResourcePage';
@@ -9,6 +11,7 @@ import { JOB_TYPES, labelOf } from '@/shared/lib/format';
 import { inr } from '@/shared/lib/utils';
 
 const SUBTYPE_FIELD = { name: 'subtypeId', label: 'Product type', type: 'remote', endpoint: '/catalog/subtypes', optionLabel: (o) => `${o.category} · ${o.name}` };
+const GROUPS = ['Electrical', 'Electronics', 'Machinery'];
 const COVERED_OPTIONS = [
   { value: 'none', label: 'Always charged (consumable / material)' },
   { value: 'warranty', label: 'Free under OEM warranty only' },
@@ -45,43 +48,59 @@ function useRowActions(resource, priceKey = 'price') {
 
 function Subtypes() {
   const { version, rowActions } = useRowActions('subtypes', null);
+  const toast = useToast();
+  const [saved, setSaved] = useState(0);
+  const setGroup = async (row, group) => {
+    try { await api(`/catalog/subtypes/${row._id}`, { method: 'PATCH', body: { group: group || null } }); setSaved((v) => v + 1); } catch (e) { toast.error(e.message); }
+  };
   return (
     <ResourcePage
-      eyebrow="Pricing" title="Product Types" endpoint="/catalog/subtypes" refreshKey={version} createLabel="Add product type" rowActions={rowActions}
-      columns={[{ key: 'category', label: 'Category' }, { key: 'name', label: 'Product type' }, active]}
-      fields={[{ name: 'category', label: 'Category (e.g. Air Conditioner)' }, { name: 'name', label: 'Product type (e.g. Split AC 1.5 Ton)' }]}
+      eyebrow="Pricing" title="Product Types" endpoint="/catalog/subtypes" refreshKey={version + saved} createLabel="Add product type" rowActions={rowActions}
+      filterKey="group" filterLabel="All categories" filterOptions={GROUPS}
+      columns={[
+        { key: 'group', label: 'Category', render: (r) => (
+          <NativeSelect value={r.group || ''} onChange={(e) => setGroup(r, e.target.value)} className="h-8 w-36">
+            <option value="">Not set</option>
+            {GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
+          </NativeSelect>
+        ), csv: (r) => r.group || '' },
+        { key: 'category', label: 'Product' }, { key: 'name', label: 'Product type' }, active,
+      ]}
+      fields={[
+        { name: 'group', label: 'Category', type: 'select', options: GROUPS },
+        { name: 'category', label: 'Product (e.g. Air Conditioner)' },
+        { name: 'name', label: 'Product type (e.g. Split AC 1.5 Ton)' },
+      ]}
     />
   );
 }
 
+/**
+ * Fixed prices for listed products (installation, servicing…). Breakdowns and products not in the list never use a
+ * price card: the customer pays the zone's visit charge and the engineer quotes on site.
+ */
 function PriceCards() {
   const { version, rowActions } = useRowActions('price-cards');
-  const toast = useToast();
-  const editVisit = async (row) => {
-    const value = window.prompt('New visit / inspection charge (₹)', row.visitCharge);
-    if (value === null || value === '') return;
-    try { await api(`/catalog/price-cards/${row._id}`, { method: 'PATCH', body: { visitCharge: Number(value) } }); toast.success('Saved'); } catch (e) { toast.error(e.message); }
-  };
+  const services = JOB_TYPES.filter((j) => j.value !== 'breakdown');
   return (
     <ResourcePage
       eyebrow="Pricing" title="Customer Prices" endpoint="/catalog/price-cards" refreshKey={version} createLabel="Add price"
-      filterKey="jobType" filterLabel="All services" filterOptions={JOB_TYPES}
-      rowActions={(p) => <>{rowActions(p)}<Button size="sm" variant="outline" onClick={() => editVisit(p.row)}>Visit charge</Button></>}
+      header={<p className="text-sm text-neutral-600">Fixed prices shown at booking for listed products. Breakdown repairs and products not in the list are always <b>visit charge + the engineer's quote</b> — set the visit charge per zone in Service Zones (default in Settings).</p>}
+      filterKey="jobType" filterLabel="All services" filterOptions={services}
+      rowActions={rowActions}
       columns={[
         { key: 'category', label: 'Category' },
         { key: 'subtypeName', label: 'Product type' },
         { key: 'jobType', label: 'Service', render: (r) => labelOf(JOB_TYPES, r.jobType), csv: (r) => labelOf(JOB_TYPES, r.jobType) },
         { key: 'brand', label: 'Brand', render: (r) => r.brand || 'All brands' },
         { key: 'price', label: 'Service price', render: (r) => inr(r.price) },
-        { key: 'visitCharge', label: 'Visit charge', render: (r) => inr(r.visitCharge) },
         active,
       ]}
       fields={[
         SUBTYPE_FIELD,
-        { name: 'jobType', label: 'Service', type: 'select', options: JOB_TYPES },
+        { name: 'jobType', label: 'Service', type: 'select', options: services },
         { name: 'brand', label: 'Brand (leave empty for all brands)', required: false },
         { name: 'price', label: 'Service / labour price (₹, before GST)', type: 'number' },
-        { name: 'visitCharge', label: 'Visit / inspection charge (₹)', type: 'number' },
       ]}
     />
   );
@@ -169,8 +188,41 @@ export function Plans({ eyebrow = 'Pricing', oem = false }) {
   );
 }
 
+/** Products saved with a typed product type: link each to the list so it gets fixed prices and plans. */
+function UnlistedProducts() {
+  const toast = useToast();
+  const [version, setVersion] = useState(0);
+  const { data: subtypes } = useApi('/catalog/subtypes?limit=200');
+  const link = async (row, subtypeId) => {
+    if (!subtypeId) return;
+    try { await api(`/products/passports/${row._id}`, { method: 'PATCH', body: { subtypeId } }); toast.success('Linked'); setVersion((v) => v + 1); } catch (e) { toast.error(e.message); }
+  };
+  return (
+    <ResourcePage
+      eyebrow="Pricing" title="Unlisted Products" endpoint="/products/passports" params={{ unlisted: '1' }} refreshKey={version}
+      header={<p className="text-sm text-neutral-600">Products saved as "Other" with a typed product type. They are booked as visit charge + quote; link each to a product type so it gets fixed prices and AMC / CMC plans. Add the type in Product types first if it is missing.</p>}
+      columns={[
+        { key: 'productTypeName', label: 'Typed as' },
+        { key: 'group', label: 'Category' },
+        { key: 'brand', label: 'Brand' },
+        { key: 'model', label: 'Model' },
+        { key: 'serialNumber', label: 'Serial' },
+        { key: 'area', label: 'Area' },
+        { key: 'customerName', label: 'Customer' },
+      ]}
+      rowActions={({ row }) => (
+        <NativeSelect value="" onChange={(e) => link(row, e.target.value)} className="h-8 w-56">
+          <option value="">Link to product type…</option>
+          {(subtypes?.items || []).filter((s) => !row.group || !s.group || s.group === row.group).map((s) => <option key={s._id} value={s._id}>{s.category} · {s.name}</option>)}
+        </NativeSelect>
+      )}
+    />
+  );
+}
+
 const TABS = [
   { value: 'subtypes', label: 'Product types', C: Subtypes },
+  { value: 'unlisted', label: 'Unlisted products', C: UnlistedProducts },
   { value: 'prices', label: 'Customer prices', C: PriceCards },
   { value: 'addons', label: 'Add-ons', C: AddOns },
   { value: 'parts', label: 'Parts & extras', C: Parts },

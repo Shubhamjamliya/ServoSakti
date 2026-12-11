@@ -3,20 +3,28 @@ const PriceCard = require('../models/PriceCard');
 const AddOn = require('../models/AddOn');
 const PlanSubscription = require('../models/PlanSubscription');
 const Zone = require('../models/Zone');
-const { ApiError, ci, haversineKm } = require('../utils/helpers');
+const Setting = require('../models/Setting');
+const { ApiError, ci } = require('../utils/helpers');
 const coupons = require('./coupon.service');
 const { couponDiscount } = coupons;
 
 /**
- * Customer pricing. Every amount comes from admin tables (PriceCard, AddOn, Part, Setting.pricing); nobody types a price.
+ * Customer pricing. Two kinds of job:
  *
- *   Total = (service or visit + distance + slot surcharge + add-ons + parts − prepaid discount) × (1 + GST)
+ *   Fixed price   — a listed product (known product type) booked for installation, servicing, etc. with an admin price
+ *                   card: the customer sees the full price at booking.
+ *   Visit + quote — any breakdown, any product not in the list, or a listed job without a price card: the customer pays
+ *                   only the zone's fixed visit charge at booking; the engineer quotes labour and parts on site and the
+ *                   customer approves it. An approved repair adjusts the visit charge in it or adds it on top
+ *                   (Settings → visitChargeOnApproval).
+ *
+ *   Total = (service or visit + labour + slot surcharge + add-ons + parts − prepaid discount − coupon) × (1 + GST)
  *
  * Coverage then sets lines to ₹0:
  *   OEM warranty → breakdown labour/visit + parts marked "warranty"
  *   AMC          → PM and breakdown labour/visit (parts charged)
  *   CMC          → PM and breakdown labour/visit + parts marked "cmc"
- * Surcharges and add-ons are never covered. Distance is covered only when Settings → distanceUnderCoverage is off.
+ * Surcharges, add-ons and parts the engineer typed in are never covered.
  */
 
 const { money } = require('../utils/helpers');
@@ -55,27 +63,20 @@ async function findPriceCard(subtypeId, jobType, brand) {
   return cards.find((c) => c.brand && brand && ci(brand).test(c.brand)) || cards.find((c) => !c.brand) || null;
 }
 
-/* ---- distance: measured from the zone's centre, so the price is known before anyone is assigned ---- */
-const centroid = (coords = []) => ({
-  lat: coords.reduce((a, c) => a + c.latitude, 0) / (coords.length || 1),
-  lng: coords.reduce((a, c) => a + c.longitude, 0) / (coords.length || 1),
-});
-
-async function distanceFromHub(zoneId, location) {
-  if (!zoneId || location?.lat == null) return null;
-  const zone = await Zone.findById(zoneId).lean();
-  return zone?.coordinates?.length ? haversineKm(centroid(zone.coordinates), location) : null;
+/* ---- visit charge: one fixed amount per zone (no distance calculation) ---- */
+async function visitChargeFor(zoneId, pricing) {
+  const zone = zoneId ? await Zone.findById(zoneId).select('visitCharge').lean() : null;
+  return money(zone?.visitCharge ?? pricing.defaultVisitCharge ?? 199);
 }
 
-function distanceCharge(km, pricing) {
-  if (km == null) return { km: null, amount: 0 };
-  const slabs = [...(pricing.distanceSlabs || [])].sort((a, b) => a.fromKm - b.fromKm);
-  const slab = slabs.find((s) => km >= s.fromKm && km <= s.toKm);
-  if (slab) return { km, amount: slab.amount || 0 };
-  const last = slabs.at(-1);
-  if (!last || km < slabs[0].fromKm) return { km, amount: 0 };
-  if (pricing.outstationPerKm > 0) return { km, amount: Math.round(km * pricing.outstationPerKm), outstation: true };
-  throw new ApiError(422, `This address is ${km} km from our service hub, beyond the serviceable distance`);
+/**
+ * The card a job is billed on. Breakdowns, unlisted products and listed jobs without a price card are visit + quote;
+ * the rest are fixed price. Either way the visit charge is the zone's.
+ */
+async function resolveCard({ subtypeId, jobType, brand, visitCharge }) {
+  const card = subtypeId && jobType !== 'breakdown' ? await findPriceCard(subtypeId, jobType, brand) : null;
+  if (!card) return { price: 0, visitCharge, quoteBased: true };
+  return { _id: card._id, price: card.price, visitCharge, brand: card.brand, quoteBased: false };
 }
 
 /* ---- slot surcharge: when two apply (urgent on a Sunday) only the highest is charged ---- */
@@ -111,50 +112,71 @@ function surchargeFor(slot, scheduledAt, pricing) {
 
 /**
  * Builds the bill from already-resolved inputs. Pure: no database access.
- *   card       { price, visitCharge }        visitOnly  bill only the visit (rejection, no-show)
- *   parts      [{ name, qty, price, coveredBy, partWarranty }]
+ *   card       { price, visitCharge, quoteBased }   visitOnly  bill only the visit (rejection, no-show)
+ *   labour     [{ name, price }]                     work the engineer quoted on site
+ *   parts      [{ name, qty, price, coveredBy, partWarranty, custom }]
+ * Cards saved before visit + quote existed (no `quoteBased`) keep the old breakdown rule: visit until the repair, then
+ * the card's repair price replaces it.
  */
-function buildBill({ jobType, coverage = 'none', subscription, card, addOns = [], parts = [], distance, surcharge, paymentMode, repair, damage, repeat, visitOnly, chargeVisit, gstPercent, pricing, coupon }) {
+function buildBill({ jobType, coverage = 'none', subscription, card, addOns = [], labour = [], parts = [], distance, surcharge, paymentMode, repair, damage, repeat, visitOnly, chargeVisit, gstPercent, pricing, coupon, oemPaid }) {
   const cov = damage ? 'none' : coverage;
-  const labourFree = coversLabour(cov, jobType);
+  // oemPaid: an OEM / admin raised the job under OEM warranty — the OEM pays every line, the customer nothing
+  const allCovered = !!oemPaid && cov === 'warranty';
+  const labourFree = allCovered || coversLabour(cov, jobType);
   const freeNote = labourFree ? COVERAGE_LABEL[cov] : repeat ? 'Repeat visit' : undefined;
   const lines = [];
   const add = ({ qty = 1, unitPrice, covered, ...rest }) => {
     const listAmount = money(unitPrice * qty);
-    lines.push({ ...rest, qty, unitPrice: money(unitPrice), listAmount, covered: !!covered, amount: covered ? 0 : listAmount });
+    const line = { ...rest, qty, unitPrice: money(unitPrice), listAmount, covered: !!covered, amount: covered ? 0 : listAmount };
+    lines.push(line);
+    return line;
   };
+  const legacy = card.quoteBased === undefined;
 
   if (visitOnly) {
     add({ code: 'visit', kind: 'visit', label: 'Visit / inspection charge', unitPrice: card.visitCharge, covered: !chargeVisit && (labourFree || repeat), note: chargeVisit ? undefined : freeNote });
   } else {
-    if (jobType === 'breakdown' && !repair) {
-      add({ code: 'visit', kind: 'visit', label: 'Visit / inspection charge', unitPrice: card.visitCharge, covered: labourFree || repeat, note: freeNote });
+    let visit = null;
+    if (card.quoteBased || (legacy && jobType === 'breakdown' && !repair)) {
+      visit = add({ code: 'visit', kind: 'visit', label: 'Visit / inspection charge', unitPrice: card.visitCharge, covered: labourFree || repeat, note: freeNote });
     } else {
       const label = jobType === 'breakdown' ? 'Repair labour (visit charge adjusted)' : JOB_LABEL[jobType] || 'Service';
       add({ code: 'service', kind: 'service', label, unitPrice: card.price, covered: labourFree || repeat, note: freeNote });
     }
-    if (distance?.amount > 0) {
+    labour.forEach((l, i) => add({ code: `labour_${i}`, kind: 'labour', label: l.name, unitPrice: Number(l.price) || 0, covered: labourFree || repeat, note: freeNote }));
+    if (distance?.amount > 0) { // bookings made before the fixed visit charge
       const covered = cov !== 'none' && pricing.distanceUnderCoverage === false;
       add({ code: 'distance', kind: 'distance', label: `Distance charge (${distance.km} km)`, unitPrice: distance.amount, covered, note: covered ? COVERAGE_LABEL[cov] : undefined });
     }
     if (surcharge?.amount > 0) add({ code: `surcharge_${surcharge.kind}`, kind: 'surcharge', label: SURCHARGE_LABEL[surcharge.kind], unitPrice: surcharge.amount });
     addOns.forEach((a) => add({ code: `addon_${a._id}`, kind: 'addon', label: a.name, unitPrice: a.price }));
     const gasFree = cov !== 'none' && subscription?.planSnapshot?.gasIncluded;
-    parts.forEach((p) => {
-      const byCoverage = cov !== 'none' && (p.coveredBy || []).includes(cov) && coversLabour(cov, jobType);
-      const byGas = gasFree && String(p.code || '').toUpperCase() === 'GAS';
+    parts.forEach((p, i) => {
+      const byCoverage = allCovered || (!p.custom && cov !== 'none' && (p.coveredBy || []).includes(cov) && coversLabour(cov, jobType));
+      const byGas = !p.custom && gasFree && String(p.code || '').toUpperCase() === 'GAS';
       const covered = byCoverage || byGas || p.partWarranty;
       add({
-        code: `part_${p.partId}`, kind: 'part', label: p.name, qty: p.qty || 1, unitPrice: p.price, covered,
+        code: p.partId ? `part_${p.partId}` : `part_custom_${i}`, kind: 'part', label: p.name, qty: p.qty || 1, unitPrice: p.price, covered, custom: p.custom || undefined,
         note: p.partWarranty ? 'Part warranty' : covered ? COVERAGE_LABEL[cov] : undefined,
       });
     });
+    // approved repair: the visit charge is adjusted in it (the bill never drops below the visit charge) unless Settings
+    // say it is charged on top
+    if (visit && card.quoteBased && pricing.visitChargeOnApproval !== 'add') {
+      const repairValue = lines.filter((l) => l.kind === 'labour' || l.kind === 'part').reduce((a, l) => a + l.listAmount, 0);
+      const adjust = money(Math.min(visit.listAmount, repairValue));
+      if (adjust > 0) {
+        visit.listAmount = money(visit.listAmount - adjust);
+        visit.amount = visit.covered ? 0 : visit.listAmount;
+        visit.note = [visit.note, `₹${adjust} adjusted in the repair`].filter(Boolean).join(' · ');
+      }
+    }
   }
 
   const sum = (kinds) => lines.filter((l) => !kinds || kinds.includes(l.kind)).reduce((a, l) => a + l.amount, 0);
   const subtotal = money(sum());
-  // discounts only touch service, visit and add-on charges: prepaid first, then the coupon on what is left
-  const eligible = money(sum(['service', 'visit', 'addon']));
+  // discounts only touch service, visit, labour and add-on charges: prepaid first, then the coupon on what is left
+  const eligible = money(sum(['service', 'visit', 'labour', 'addon']));
   const prepaidDiscount = paymentMode === 'prepaid' ? money((eligible * (pricing.prepaidDiscountPercent || 0)) / 100) : 0;
   const couponOff = couponDiscount(coupon, eligible, money(eligible - prepaidDiscount));
   const discount = money(prepaidDiscount + couponOff);
@@ -180,11 +202,11 @@ const amountWithGst = (bill, kinds) => {
 
 /**
  * What must be paid before the booking is confirmed.
- *   prepaid  → the whole estimate
- *   postpaid → slot surcharge, plus the visit charge for breakdowns, unverified products and first bookings
+ *   prepaid / visit + quote → the whole estimate (for visit + quote: the visit charge and any slot surcharge)
+ *   postpaid fixed price    → slot surcharge, plus the visit charge for unverified products and first bookings
  */
 function upfrontFor(bill, { paymentMode, jobType, mustPrepayVisit, card }) {
-  if (paymentMode === 'prepaid') return bill.total;
+  if (paymentMode === 'prepaid' || card.quoteBased) return bill.total;
   let base = bill.lines.filter((l) => l.kind === 'surcharge').reduce((a, l) => a + l.amount, 0);
   if (jobType === 'breakdown' || mustPrepayVisit) {
     const labour = bill.lines.find((l) => l.kind === 'visit' || l.kind === 'service');
@@ -194,79 +216,88 @@ function upfrontFor(bill, { paymentMode, jobType, mustPrepayVisit, card }) {
 }
 
 /**
- * Everything needed to book: coverage, the estimate and the upfront amount. Throws with a clear message when something is not priced.
+ * Everything needed to book: coverage, the estimate and the upfront amount. The product type is optional: without one
+ * (product not in the list) the job is visit + quote.
  */
-async function quoteBooking({ passport, subtypeId, brand, jobType, slot, scheduledAt, addOnIds = [], location, zoneId, paymentMode = 'postpaid', repeat = false, firstBooking = false, settings, now = new Date(), couponCode, customerId, strictCoupon = false }) {
+async function quoteBooking({ passport, subtypeId, brand, jobType, slot, scheduledAt, addOnIds = [], zoneId, paymentMode = 'postpaid', repeat = false, firstBooking = false, settings, now = new Date(), couponCode, customerId, strictCoupon = false, oemPaid = false }) {
   const pricing = settings.pricing || {};
   const subtype = subtypeId ? await Subtype.findById(subtypeId).lean() : null;
-  if (!subtype) throw new ApiError(400, 'Choose the product type (for example Split AC 1.5 Ton) first');
-  const card = await findPriceCard(subtype._id, jobType, brand);
-  if (!card) throw new ApiError(422, `No price is set yet for ${subtype.name} · ${JOB_LABEL[jobType] || jobType}. Please contact support.`);
+  if (subtypeId && !subtype) throw new ApiError(400, 'Choose a valid product type');
+  const visitCharge = await visitChargeFor(zoneId, pricing);
+  const card = await resolveCard({ subtypeId: subtype?._id, jobType, brand, visitCharge });
 
   const when = normalizeSlot(slot, scheduledAt, now);
   // coverage is decided on the booking date; a visit far in the future is checked on its own date
   const graceMs = (pricing.coverageGraceDays ?? 7) * 86400000;
   const coverageAt = when.scheduledAt - now > graceMs ? when.scheduledAt : now;
-  const { coverage, subscription } = await resolveCoverage(passport, jobType, coverageAt);
+  const resolved = await resolveCoverage(passport, jobType, coverageAt);
+  const { coverage, subscription } = oemPaid ? { coverage: 'warranty' } : resolved;
 
   const ids = [...new Set((addOnIds || []).map(String))];
   const addOns = ids.length ? await AddOn.find({ _id: { $in: ids }, active: true }).lean() : [];
   if (addOns.length !== ids.length) throw new ApiError(400, 'One of the add-ons is no longer available');
-  const misfit = addOns.find((a) => (a.subtypeIds?.length && !a.subtypeIds.some((s) => String(s) === String(subtype._id))) || (a.jobTypes?.length && !a.jobTypes.includes(jobType)));
+  const misfit = addOns.find((a) => (a.subtypeIds?.length && !a.subtypeIds.some((s) => String(s) === String(subtype?._id))) || (a.jobTypes?.length && !a.jobTypes.includes(jobType)));
   if (misfit) throw new ApiError(400, `${misfit.name} is not available for this service`);
 
-  const distance = distanceCharge(await distanceFromHub(zoneId, location), pricing);
   const surcharge = surchargeFor(when.slot, when.scheduledAt, pricing);
   // coupon: an invalid code fails the booking, but on the estimate it only shows a message
   let coupon = null;
   let couponError;
   if (couponCode) {
-    try { coupon = await coupons.validate(couponCode, { customerId, jobType, subtypeId: subtype._id, firstBooking, at: now }); } catch (e) { if (strictCoupon) throw e; couponError = e.message; }
+    try { coupon = await coupons.validate(couponCode, { customerId, jobType, subtypeId: subtype?._id, firstBooking, at: now }); } catch (e) { if (strictCoupon) throw e; couponError = e.message; }
   }
   const couponSnap = coupon ? coupons.snapshotOf(coupon) : undefined;
-  const bill = buildBill({ jobType, coverage, subscription, card, addOns, distance, surcharge, paymentMode, repeat, gstPercent: settings.gstPercent, pricing, coupon: couponSnap });
+  const snapPricing = { prepaidDiscountPercent: pricing.prepaidDiscountPercent, visitChargeOnApproval: pricing.visitChargeOnApproval || 'deduct' };
+  const bill = buildBill({ jobType, coverage, subscription, card, addOns, surcharge, paymentMode, repeat, gstPercent: settings.gstPercent, pricing: snapPricing, coupon: couponSnap, oemPaid });
   const mustPrepayVisit = !passport?.verified || firstBooking;
   bill.upfront = upfrontFor(bill, { paymentMode, jobType, mustPrepayVisit, card });
 
   return {
-    subtype, card, coverage, subscription, addOns, distance, surcharge, slot: when.slot, scheduledAt: when.scheduledAt, bill, coupon, couponError,
+    subtype, card, coverage, subscription, addOns, surcharge, slot: when.slot, scheduledAt: when.scheduledAt, bill, coupon, couponError,
     snapshot: {
-      subtypeId: subtype._id, subtypeName: subtype.name, jobType, card: { _id: card._id, price: card.price, visitCharge: card.visitCharge, brand: card.brand },
-      addOns: addOns.map((a) => ({ _id: a._id, name: a.name, price: a.price })), distance, surcharge, gstPercent: settings.gstPercent,
-      pricing: { distanceUnderCoverage: pricing.distanceUnderCoverage, prepaidDiscountPercent: pricing.prepaidDiscountPercent, surchargeEngineerShare: pricing.surchargeEngineerShare },
-      repeat, coverage, subscriptionId: subscription?._id, at: now, coupon: couponSnap,
+      subtypeId: subtype?._id, subtypeName: subtype?.name, jobType, card, visitCharge,
+      addOns: addOns.map((a) => ({ _id: a._id, name: a.name, price: a.price })), surcharge, gstPercent: settings.gstPercent,
+      pricing: snapPricing, repeat, coverage, subscriptionId: subscription?._id, at: now, coupon: couponSnap, oemPaid: oemPaid || undefined,
     },
   };
 }
 
 /**
- * Re-prices a booked job with a new on-site state (subtype, job type, parts, repair, damage).
- * The booking-time snapshot is reused for distance, surcharge, add-ons and, when the subtype/job are unchanged, the card itself.
+ * Re-prices a booked job with a new on-site state (subtype, job type, labour, parts, repair, damage).
+ * The booking-time snapshot is reused for the visit charge, surcharge, add-ons and, when the subtype/job are unchanged,
+ * the card itself.
  */
 async function billForState(sr, state, { visitOnly = false, chargeVisit = false } = {}) {
   const snap = sr.priceSnapshot || {};
-  const sameCard = String(state.subtypeId) === String(snap.subtypeId) && state.jobType === snap.jobType;
-  const card = sameCard && snap.card ? snap.card : await findPriceCard(state.subtypeId, state.jobType, sr.brand);
-  if (!card) throw new ApiError(422, 'No price is set for this product type and service. Ask the admin to add one.');
+  const sameCard = String(state.subtypeId || '') === String(snap.subtypeId || '') && state.jobType === snap.jobType;
+  let card = sameCard && snap.card ? snap.card : null;
+  if (!card) {
+    const visitCharge = snap.visitCharge ?? snap.card?.visitCharge ?? (await visitChargeFor(sr.zoneId, (await Setting.get()).pricing || {}));
+    card = await resolveCard({ subtypeId: state.subtypeId, jobType: state.jobType, brand: sr.brand, visitCharge });
+  }
   const subscriptionId = state.subscriptionId !== undefined ? state.subscriptionId : sr.subscriptionId;
   const subscription = subscriptionId ? await PlanSubscription.findById(subscriptionId).lean() : null;
   const coverage = state.coverage || sr.coverage || 'none';
   return {
     card,
     bill: buildBill({
-      jobType: state.jobType, coverage, subscription, card, addOns: snap.addOns || [], parts: state.parts || [], distance: snap.distance, surcharge: snap.surcharge,
+      jobType: state.jobType, coverage, subscription, card, addOns: snap.addOns || [], labour: state.labour || [], parts: state.parts || [], distance: snap.distance, surcharge: snap.surcharge,
       paymentMode: sr.paymentMode, repair: state.repair, damage: state.damage, repeat: snap.repeat, visitOnly, chargeVisit,
-      gstPercent: snap.gstPercent ?? 18, pricing: snap.pricing || {}, coupon: snap.coupon,
+      gstPercent: snap.gstPercent ?? 18, pricing: snap.pricing || {}, coupon: snap.coupon, oemPaid: snap.oemPaid,
     }),
   };
 }
 
+const plain = (x) => (x.toObject ? x.toObject() : { ...x });
 const stateOf = (sr) => ({
   subtypeId: sr.subtypeId, subtypeName: sr.subtypeName, jobType: sr.jobType, coverage: sr.coverage, subscriptionId: sr.subscriptionId,
-  parts: (sr.parts || []).map((p) => (p.toObject ? p.toObject() : { ...p })), repair: sr.repair, damage: sr.damage,
+  labour: (sr.labour || []).map(plain), parts: (sr.parts || []).map(plain), repair: sr.repair, damage: sr.damage,
 });
 
+/** A job billed as visit + quote (booked as a breakdown or for a product not in the list). */
+const isQuoteBased = (sr) => !!sr.priceSnapshot?.card?.quoteBased;
+
 module.exports = {
-  JOB_LABEL, COVERAGE_LABEL, money, coversLabour, warrantyClaimable, resolveCoverage, findPriceCard, distanceCharge, normalizeSlot, surchargeFor,
-  buildBill, withPayments, amountWithGst, upfrontFor, quoteBooking, billForState, stateOf,
+  JOB_LABEL, COVERAGE_LABEL, money, coversLabour, warrantyClaimable, resolveCoverage, findPriceCard, visitChargeFor, resolveCard, normalizeSlot, surchargeFor,
+  buildBill, withPayments, amountWithGst, upfrontFor, quoteBooking, billForState, stateOf, isQuoteBased,
 };

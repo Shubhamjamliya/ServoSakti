@@ -31,13 +31,16 @@ const schema = new Schema({
 
   /* ---- customer pricing (services/pricing.service.js) ---- */
   subtypeId: ref('Subtype'), subtypeName: String,
+  productTypeName: String, // product not in the list: booked as visit + quote
   coverage: { type: String, enum: COVERAGE, default: 'none' }, // decided on the booking date and kept for the whole job
   subscriptionId: ref('PlanSubscription'),
   slot: { type: String, enum: SLOTS, default: 'scheduled' },
   scheduledAt: Date, reschedules: { type: Number, default: 0 },
   addOnIds: [ref('AddOn')],
   // parts fitted on site, with the list price at the moment they were added
-  parts: [{ partId: ref('Part'), name: String, code: String, unit: String, qty: { type: Number, default: 1 }, price: Number, coveredBy: [String], partWarranty: Boolean, _id: false }],
+  // `custom` = typed by the engineer (not in the parts list): never covered by warranty / plans
+  parts: [{ partId: ref('Part'), name: String, code: String, unit: String, qty: { type: Number, default: 1 }, price: Number, coveredBy: [String], partWarranty: Boolean, custom: Boolean, _id: false }],
+  labour: [{ name: String, price: Number, _id: false }], // work quoted by the engineer on site
   repair: { type: Boolean, default: false }, // breakdown: diagnosed, repair labour replaces the visit charge
   damage: { type: Boolean, default: false }, // physical damage found on site: coverage no longer applies to this job
   paymentMode: { type: String, enum: ['prepaid', 'postpaid'], default: 'postpaid' },
@@ -52,7 +55,10 @@ const schema = new Schema({
   // revised quote waiting for the customer: { status, reason, changes, state, bill, oldTotal, newTotal, createdAt, expiresAt, respondedAt }
   quote: Schema.Types.Mixed,
   flags: [String], // reasons the job needs admin review before payout
+  // after a rejected / unanswered quote the customer is asked whether anyone offered to do the work outside the app
+  offAppCheck: { askedAt: Date, answer: { type: String, enum: ['yes', 'no'] }, answeredAt: Date, note: String },
   cancellation: { by: String, at: Date, fee: Number, reason: String },
+  releases: [{ engineerId: ref('Engineer'), at: Date, reason: String, _id: false }], // accepted, then given back by the engineer before the visit
   // warranty job billed to the OEM: pending → approved / rejected by the OEM → paid (OEM settled the month)
   oemClaim: { status: { type: String, enum: ['none', 'pending', 'approved', 'rejected', 'paid'], default: 'none' }, amount: Number, decidedAt: Date, note: String, paidAt: Date, paidRef: String },
 }, { timestamps: true });

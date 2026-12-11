@@ -8,7 +8,8 @@ router.get('/day', allow('engineer'), ctrl.day);
 router.post('/:srId/check-in', allow('engineer'), ctrl.checkIn);
 router.patch('/:srId/report', allow('engineer'), ctrl.saveReport);
 router.post('/:srId/verify-product', allow('engineer'), ctrl.verifyProduct);
-router.put('/:srId/parts', allow('engineer'), ctrl.setParts);
+router.put('/:srId/parts', allow('engineer'), ctrl.setParts); // the engineer's quote: labour + parts
+router.post('/:srId/release', allow('engineer'), ctrl.release);
 router.post('/:srId/collect-cash', allow('engineer'), ctrl.collectCash);
 router.post('/:srId/no-show', allow('engineer'), ctrl.noShow);
 router.post('/:srId/otp', allow('engineer'), ctrl.sendOtp);

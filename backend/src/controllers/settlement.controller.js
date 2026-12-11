@@ -65,7 +65,7 @@ async function approvePayout(id, user, note) {
     if (!p) {
       const cur = await Payout.findById(id).session(session).lean();
       if (!cur) throw new ApiError(404, 'Payout not found');
-      if (cur.rateMissing) throw new ApiError(400, 'No rate card matched this call — add a rate card first');
+      if (cur.rateMissing) throw new ApiError(400, 'This call was booked without a price, so its earning cannot be worked out');
       return cur; // already approved
     }
     const common = { direction: 'credit', kind: 'job_earning', refType: 'Payout', refId: p._id, srNumber: p.srNumber, by: user.id, byRole: user.role };
@@ -110,7 +110,7 @@ exports.approveAll = asyncHandler(async (req, res) => {
   res.json({ approved: done });
 });
 
-/** Re-fetches the rate card for a payout that was created without one (rateMissing). */
+/** Payout totals by OEM, by service company and overall. */
 exports.summary = asyncHandler(async (req, res) => {
   const match = payoutScope(req);
   const [byOem, byVendor, totals] = await Promise.all([

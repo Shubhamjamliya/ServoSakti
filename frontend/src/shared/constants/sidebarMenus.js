@@ -68,6 +68,7 @@ export const sidebarMenus = {
       link('Dispatch Log', 'Route', '/admin/dispatch'),
       link('Service Zones', 'MapPin', '/admin/zones'),
       link('Quality', 'Star', '/admin/quality'),
+      link('Quote Approvals', 'Receipt', '/admin/quote-approvals'),
       link('Disputes', 'AlertTriangle', '/admin/disputes'),
       link('Product Approvals', 'FileCheck', '/admin/product-approvals'),
       link('QR Stickers', 'QrCode', '/admin/qr-stickers'),

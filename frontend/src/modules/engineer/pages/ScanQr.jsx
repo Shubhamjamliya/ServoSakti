@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Ban, Camera, CheckCircle2, MessageSquareText, QrCode, ScanLine, Upload } from 'lucide-react';
+import { Ban, Camera, CheckCircle2, FileText, ImagePlus, MessageSquareText, QrCode, ScanLine, Upload } from 'lucide-react';
 import { Input, NativeSelect } from '@/shared/components/ui/input';
 import { ErrorNote, Field, Panel, Screen, Section, primaryBtn, secondaryBtn } from '@/shared/components/Mobile';
 import QrScanner from '@/shared/components/QrScanner';
@@ -28,6 +28,7 @@ function RegisterForm({ code, onDone }) {
   const [error, setError] = useState('');
   const invoiceRef = useRef(null);
   const photoRef = useRef(null);
+  const galleryRef = useRef(null);
 
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const catalogItem = catalog?.items?.find((x) => x._id === f.productId);
@@ -135,20 +136,56 @@ function RegisterForm({ code, onDone }) {
           </div>
           <input ref={invoiceRef} type="file" accept="image/*,.pdf" className="hidden" onChange={upload('invoiceUrl')} />
           <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={upload('images')} />
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" className={secondaryBtn} disabled={!!busy} onClick={() => photoRef.current?.click()}>
-              <Camera className="h-4 w-4" /> {busy === 'images' ? 'Uploading...' : f.images.length ? `${f.images.length} photo${f.images.length > 1 ? 's' : ''}` : 'Nameplate photo'}
-            </button>
-            <button type="button" className={secondaryBtn} disabled={!!busy} onClick={() => invoiceRef.current?.click()}>
-              <Upload className="h-4 w-4" /> {busy === 'invoiceUrl' ? 'Uploading...' : f.invoiceUrl ? 'Invoice ✓' : 'Invoice'}
-            </button>
-          </div>
+          <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden" onChange={upload('images')} />
+          <Field label={`Nameplate photo${f.images.length ? ` (${f.images.length} added)` : ''}`}>
+            {f.images.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {f.images.map((u) => (
+                  <span key={u} className="relative">
+                    <img src={u} alt="" className="h-16 w-16 rounded-xl border border-[#e6ebf3] object-cover" />
+                    <button type="button" aria-label="Remove photo" onClick={() => setF((s) => ({ ...s, images: s.images.filter((x) => x !== u) }))} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-800 text-[11px] text-white">×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className={secondaryBtn} disabled={!!busy} onClick={() => photoRef.current?.click()}>
+                <Camera className="h-4 w-4" /> {busy === 'images' ? 'Uploading...' : 'Camera'}
+              </button>
+              <button type="button" className={secondaryBtn} disabled={!!busy} onClick={() => galleryRef.current?.click()}>
+                <ImagePlus className="h-4 w-4" /> Gallery
+              </button>
+            </div>
+          </Field>
+          <button type="button" className={`${secondaryBtn} w-full`} disabled={!!busy} onClick={() => invoiceRef.current?.click()}>
+            <Upload className="h-4 w-4" /> {busy === 'invoiceUrl' ? 'Uploading...' : f.invoiceUrl ? 'Invoice ✓' : 'Invoice'}
+          </button>
         </Panel>
       </Section>
 
       <ErrorNote>{error}</ErrorNote>
       <button className={primaryBtn} disabled={!!busy}>{busy === 'otp' ? 'Sending OTP...' : 'Send OTP to customer'}</button>
     </form>
+  );
+}
+
+/** Nameplate photos and invoice saved when the sticker was registered. */
+function RegistrationFiles({ p }) {
+  const images = p.images || [];
+  if (!images.length && !p.invoiceUrl) return null;
+  return (
+    <Section title="Nameplate & invoice">
+      <Panel className="space-y-3">
+        {images.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {images.map((u) => (
+              <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="Nameplate" className="h-20 w-20 rounded-xl border border-[#e6ebf3] object-cover" /></a>
+            ))}
+          </div>
+        )}
+        {p.invoiceUrl && <a href={p.invoiceUrl} target="_blank" rel="noreferrer" className={`${secondaryBtn} w-full`}><FileText className="h-4 w-4" /> View invoice</a>}
+      </Panel>
+    </Section>
   );
 }
 
@@ -192,6 +229,7 @@ function ScanResult({ code }) {
       </Panel>
       <ProductHero p={p} />
       <ProductFacts p={p} />
+      <RegistrationFiles p={p} />
       <ServiceTimeline history={p.history} />
       {again}
     </div>

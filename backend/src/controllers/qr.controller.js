@@ -77,7 +77,7 @@ exports.scan = asyncHandler(async (req, res) => {
   res.json({ status: 'assigned', code: tag.code, passport: await passportDetail(p, req) });
 });
 
-const PRODUCT_FIELDS = ['productId', 'subtypeId', 'brand', 'model', 'serialNumber', 'purchaseDate', 'warrantyEnd', 'warrantyNo', 'invoiceUrl', 'images'];
+const PRODUCT_FIELDS = ['productId', 'subtypeId', 'productTypeName', 'area', 'group', 'brand', 'model', 'serialNumber', 'purchaseDate', 'warrantyEnd', 'warrantyNo', 'invoiceUrl', 'images'];
 
 /** Checks everything except the OTP, so a typo in the product never burns the customer's code. */
 async function prepareRegistration(tag, b, user) {

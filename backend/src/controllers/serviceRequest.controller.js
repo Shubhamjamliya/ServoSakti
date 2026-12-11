@@ -73,7 +73,7 @@ async function prepare(req) {
     // the owner, or a number the owner shared the product with
     if (req.user.role === 'customer' && !isOwner(passport, req.customer) && !isAuthorized(passport, req.customer)) throw new ApiError(403, 'Not your product');
     if (passport.blocked) throw new ApiError(403, 'This product is blocked. Please contact support.');
-    Object.assign(doc, { passportId: passport._id, brand: passport.brand, model: passport.model, serialNumber: passport.serialNumber, subtypeId: passport.subtypeId || doc.subtypeId });
+    Object.assign(doc, { passportId: passport._id, brand: passport.brand, model: passport.model, serialNumber: passport.serialNumber, subtypeId: passport.subtypeId || doc.subtypeId, productTypeName: passport.productTypeName });
     if (passport.warrantyEnd && new Date(passport.warrantyEnd) >= new Date() && warrantyClaimable(passport)) doc.warranty = 'warranty';
   }
   if (!doc.brand) throw new ApiError(400, 'Brand is required (select a product passport or enter the brand)');
@@ -128,17 +128,20 @@ async function prepare(req) {
   return { doc, passport, settings };
 }
 
-/** Prices a prepared request when its product type is known. Returns null for unpriced (legacy / brand-only) requests. */
+/**
+ * Prices a prepared request. Without a product type (product not in the list) it is visit + quote. A request an OEM /
+ * admin raises under OEM warranty is billed wholly to the OEM.
+ */
 async function priceFor(req, { doc, passport, settings }, { strictCoupon = false } = {}) {
-  if (!doc.subtypeId) return null;
   const b = req.body;
   const isCustomer = req.user.role === 'customer';
   const firstBooking = isCustomer && !(await ServiceRequest.exists({ customerId: req.customer._id, status: { $in: ['approved', 'closed'] } }));
   return pricing.quoteBooking({
     passport, subtypeId: doc.subtypeId, brand: doc.brand, jobType: doc.jobType, slot: b.slot, scheduledAt: b.scheduledAt, addOnIds: b.addOnIds,
-    location: doc.location, zoneId: doc.zoneId, paymentMode: b.paymentMode === 'prepaid' ? 'prepaid' : 'postpaid',
+    zoneId: doc.zoneId, paymentMode: b.paymentMode === 'prepaid' ? 'prepaid' : 'postpaid',
     repeat: !!doc.repeatOf && doc.jobType === 'breakdown', firstBooking, settings,
     couponCode: isCustomer ? b.couponCode : undefined, customerId: isCustomer ? req.customer._id : undefined, strictCoupon,
+    oemPaid: ['oem', 'admin'].includes(req.user.role) && doc.warranty === 'warranty',
   });
 }
 
@@ -163,7 +166,9 @@ exports.estimate = asyncHandler(async (req, res) => {
   if (!quote) throw new ApiError(400, 'Choose the product type (for example Split AC 1.5 Ton) to see the price');
   res.json({
     coverage: quote.coverage, subscription: quote.subscription && { _id: quote.subscription._id, type: quote.subscription.type, endDate: quote.subscription.endDate, pmVisitsUsed: quote.subscription.pmVisitsUsed, pmVisitsTotal: quote.subscription.pmVisitsTotal },
-    subtypeName: quote.subtype.name, jobType: prepared.doc.jobType, slot: quote.slot, scheduledAt: quote.scheduledAt, distance: quote.distance, bill: quote.bill,
+    subtypeName: quote.subtype?.name || prepared.doc.productTypeName, jobType: prepared.doc.jobType, slot: quote.slot, scheduledAt: quote.scheduledAt, bill: quote.bill,
+    // visit + quote: the customer pays the visit charge now and approves the engineer's quote on site
+    quoteBased: !!quote.card.quoteBased, visitCharge: quote.card.visitCharge, visitChargeOnApproval: prepared.settings.pricing?.visitChargeOnApproval || 'deduct',
     repeat: !!prepared.doc.repeatOf, verified: !!prepared.passport?.verified, couponError: quote.couponError,
     walletBalance: req.user.role === 'customer' ? (await wallets.summary('customer', req.customer._id)).balance : undefined,
   });
@@ -175,7 +180,7 @@ exports.create = asyncHandler(async (req, res) => {
   const quote = await priceFor(req, prepared, { strictCoupon: true });
   if (quote) {
     Object.assign(doc, {
-      subtypeName: quote.subtype.name, coverage: quote.coverage, subscriptionId: quote.subscription?._id, slot: quote.slot, scheduledAt: quote.scheduledAt,
+      subtypeName: quote.subtype?.name, coverage: quote.coverage, subscriptionId: quote.subscription?._id, slot: quote.slot, scheduledAt: quote.scheduledAt,
       addOnIds: quote.addOns.map((a) => a._id), paymentMode: req.body.paymentMode === 'prepaid' ? 'prepaid' : 'postpaid',
       bill: pricing.withPayments(quote.bill), priceSnapshot: quote.snapshot, warranty: quote.coverage === 'warranty' ? 'warranty' : 'non_warranty',
     });
@@ -200,6 +205,7 @@ exports.create = asyncHandler(async (req, res) => {
     const fresh = await ServiceRequest.findById(sr._id).lean();
     return res.status(201).json({ ...fresh, payment });
   }
+  await booking.checkRebooking(sr);
   if (sr.customerId) await notify([sr.customerId], 'Service request raised', `${sr.srNumber} · ${sr.brand} ${sr.model || ''} — we will assign an engineer shortly`, 'service');
   if (['oem', 'admin'].includes(req.user.role)) await verifyRequest(sr, req.user);
   else await dispatch.route(sr, req.user);
@@ -227,7 +233,7 @@ exports.pay = asyncHandler(async (req, res) => {
     return res.json({ payment, paidFromWallet: !payment });
   }
   if (!(sr.bill?.due > 0)) throw new ApiError(409, 'Nothing is due on this request');
-  if (sr.quote?.status === 'pending') throw new ApiError(409, 'Approve or reject the revised price first');
+  if (booking.quoteOpen(sr)) throw new ApiError(409, 'Approve or reject the quote first');
   const payment = await collect(req.customer, { amount: sr.bill.due, purpose: 'bill', sr, useWallet, description: `${sr.srNumber} payment` });
   res.json({ payment, paidFromWallet: !payment });
 });
@@ -244,6 +250,18 @@ exports.invoice = asyncHandler(async (req, res) => {
 exports.respondQuote = asyncHandler(async (req, res) => {
   const sr = await findMine(req);
   res.json(await booking.respondQuote(sr, req.body.decision, req.user));
+});
+
+/** Admin approves or sends back a quote above the approval limit. */
+exports.reviewQuote = asyncHandler(async (req, res) => {
+  const sr = await findMine(req);
+  res.json(await booking.reviewQuote(sr, req.body.decision, req.user, String(req.body.note || '').trim() || undefined));
+});
+
+/** Customer answers "did anyone offer to do the work outside the app?" after a rejected / unanswered quote. */
+exports.offAppCheck = asyncHandler(async (req, res) => {
+  const sr = await findMine(req);
+  res.json(await booking.answerOffAppCheck(sr, req.body.answer, String(req.body.note || '').trim().slice(0, 300) || undefined, req.user));
 });
 
 exports.reschedule = asyncHandler(async (req, res) => {

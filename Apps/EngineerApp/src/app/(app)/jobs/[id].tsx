@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Linking, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { CalendarDays, MapPin, Navigation, Phone, ShieldCheck, Wrench } from 'lucide-react-native';
+import { CalendarDays, MapPin, Navigation, Phone, Plus, ShieldCheck, Trash2, Undo2, Wrench } from 'lucide-react-native';
 import BillView, { CoverageBadge } from '@aftenza/shared/components/BillView';
+import { SerialInput } from '@aftenza/shared/components/ProductForm';
 import { api } from '@aftenza/shared/lib/api';
 import { directionsUrl, getPosition } from '@aftenza/shared/lib/geo';
 import { useApi } from '@aftenza/shared/lib/useApi';
@@ -17,26 +18,51 @@ const parseReadings = (text: string) =>
   Object.fromEntries(String(text || '').split('\n').map((l) => l.split(':').map((s) => s.trim())).filter(([k, v]) => k && v));
 const readingsText = (obj: Record<string, string>) => Object.entries(obj || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
 
+type Line = { name: string; price: string; qty?: string };
+const money = (s: string) => Number(String(s).replace(/[^0-9.]/g, '')) || 0;
+const RELEASE_REASONS = ['Cannot reach on time', 'Too far from my location', 'Not my skill / product', 'Vehicle or health problem', 'Other'];
+
+/** Editable rows of typed lines (labour, or parts not in the list). */
+function LineRows({ rows, onChange, qty, namePlaceholder }: { rows: Line[]; onChange: (r: Line[]) => void; qty?: boolean; namePlaceholder: string }) {
+  const edit = (i: number, k: keyof Line, val: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)));
+  return (
+    <View className="gap-2">
+      {rows.map((r, i) => (
+        <View key={i} className="flex-row items-center gap-2">
+          <View className="flex-1"><Input value={r.name} onChangeText={(t) => edit(i, 'name', t)} placeholder={namePlaceholder} /></View>
+          {qty && <View className="w-14"><Input keyboardType="number-pad" value={r.qty} onChangeText={(t) => edit(i, 'qty', t.replace(/\D/g, ''))} placeholder="Qty" className="text-center" /></View>}
+          <View className="w-24"><Input keyboardType="decimal-pad" value={r.price} onChangeText={(t) => edit(i, 'price', t.replace(/[^0-9.]/g, ''))} placeholder="₹" /></View>
+          <Button size="sm" variant="ghost" icon={Trash2} onPress={() => onChange(rows.filter((_, j) => j !== i))}>{''}</Button>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
- * On-site pricing steps. The engineer only reports facts (product type, service needed, damage, parts used);
- * the server prices them. Increases go to the customer for approval, decreases apply at once.
+ * On-site steps. The engineer verifies the product (nameplate photo + serial), then quotes the work: labour lines,
+ * parts from the list and parts not in the list. The server prices it; any increase goes to the customer for approval
+ * (above the admin's limit, to the admin first).
  */
 function OnSite({ sr, reload }: { sr: any; reload: () => void }) {
   const toast = useToast();
   const { data: subtypes } = useApi('/catalog/subtypes?limit=200');
   const { data: partList } = useApi(sr.subtypeId ? `/catalog/parts?limit=300&subtype=${sr.subtypeId}` : '/catalog/parts?limit=300');
   const [v, setV] = useState({ subtypeId: sr.subtypeId || '', jobType: sr.jobType, serialNumber: sr.verification?.serialNumber || sr.serialNumber || '', nameplate: sr.verification?.nameplatePhoto ? [sr.verification.nameplatePhoto] : [] as string[], damage: !!sr.damage, damageNote: '', damagePhotos: [] as string[] });
-  const [parts, setParts] = useState<Record<string, number>>(() => Object.fromEntries((sr.parts || []).map((p: any) => [p.partId, p.qty])));
+  const [parts, setParts] = useState<Record<string, number>>(() => Object.fromEntries((sr.parts || []).filter((p: any) => p.partId).map((p: any) => [p.partId, p.qty])));
+  const [labour, setLabour] = useState<Line[]>(() => (sr.labour || []).map((l: any) => ({ name: l.name, price: String(l.price) })));
+  const [custom, setCustom] = useState<Line[]>(() => (sr.parts || []).filter((p: any) => p.custom).map((p: any) => ({ name: p.name, price: String(p.price), qty: String(p.qty) })));
   const [repair, setRepair] = useState(sr.repair || sr.jobType === 'breakdown');
   const [busy, setBusy] = useState('');
   const verified = !!sr.verification?.nameplatePhoto;
-  const quote = sr.quote?.status === 'pending' ? sr.quote : null;
+  const quoteBased = !!sr.priceSnapshot?.card?.quoteBased;
+  const quote = ['pending', 'admin_review'].includes(sr.quote?.status) ? sr.quote : null;
 
   const run = async (name: string, fn: () => Promise<any>, ok: string) => {
     setBusy(name);
     try {
       const r = await fn();
-      toast.success(r?.applied === false ? 'Revised price sent to the customer for approval' : ok);
+      toast.success(r?.applied === false ? (r.quote?.status === 'admin_review' ? 'Quote sent to Aftenza for approval' : 'Quote sent to the customer for approval') : ok);
       reload();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
   };
@@ -44,7 +70,17 @@ function OnSite({ sr, reload }: { sr: any; reload: () => void }) {
     method: 'POST',
     body: { nameplatePhoto: v.nameplate[0], serialNumber: v.serialNumber, subtypeId: v.subtypeId || undefined, jobType: v.jobType, damage: v.damage, damageNote: v.damageNote, damagePhotos: v.damagePhotos },
   }), 'Product verified');
-  const saveParts = () => run('parts', () => api(`/field/${sr._id}/parts`, { method: 'PUT', body: { parts: Object.entries(parts).filter(([, q]) => q > 0).map(([partId, qty]) => ({ partId, qty })), repair } }), 'Parts saved');
+  const saveQuote = () => run('parts', () => api(`/field/${sr._id}/parts`, {
+    method: 'PUT',
+    body: {
+      labour: labour.filter((l) => l.name.trim() || money(l.price)).map((l) => ({ name: l.name.trim(), price: money(l.price) })),
+      parts: [
+        ...Object.entries(parts).filter(([, q]) => q > 0).map(([partId, qty]) => ({ partId, qty })),
+        ...custom.filter((p) => p.name.trim() || money(p.price)).map((p) => ({ name: p.name.trim(), price: money(p.price), qty: Number(p.qty) || 1 })),
+      ],
+      repair,
+    },
+  }), 'Quote saved');
   const collect = async () => {
     if (await confirm(`Confirm you collected ₹${sr.bill.due} in cash from the customer?`)) run('cash', () => api(`/field/${sr._id}/collect-cash`, { method: 'POST', body: { amount: sr.bill.due } }), 'Cash recorded');
   };
@@ -58,7 +94,8 @@ function OnSite({ sr, reload }: { sr: any; reload: () => void }) {
         <Panel className="gap-3">
           {verified && <View className="flex-row items-center gap-1"><ShieldCheck size={16} color="#15803d" /><Text className="text-[13.5px] text-green-700">Nameplate checked</Text></View>}
           <PhotoPicker label="Nameplate photo (model & capacity sticker)" urls={v.nameplate} max={1} onChange={(u) => setV((x) => ({ ...x, nameplate: u }))} />
-          <Field label="Serial number on the unit"><Input value={v.serialNumber} onChangeText={(t) => setV((x) => ({ ...x, serialNumber: t }))} autoCapitalize="characters" /></Field>
+          <SerialInput label="Serial number on the unit" value={v.serialNumber} onChange={(t) => setV((x) => ({ ...x, serialNumber: t }))} />
+          {!sr.subtypeId && sr.productTypeName ? <Note tone="bg-[#f4f7fc] text-[#475467]">Customer's product (not in the list): {sr.productTypeName}. Pick the matching type below if there is one.</Note> : null}
           <Field label="Product type (as on the nameplate)">
             <Select value={v.subtypeId} onChange={(id) => setV((x) => ({ ...x, subtypeId: id }))} placeholder="Not set" options={(subtypes?.items || []).map((s: any) => ({ value: s._id, label: `${s.category} · ${s.name}` }))} />
           </Field>
@@ -77,9 +114,13 @@ function OnSite({ sr, reload }: { sr: any; reload: () => void }) {
       </Section>
 
       {verified && (
-        <Section title="2 · Parts and repair">
+        <Section title={quoteBased ? '2 · Quote for the customer' : '2 · Parts and extra work'}>
           <Panel className="gap-2">
-            {sr.jobType === 'breakdown' && <Checkbox checked={repair} onChange={setRepair}>Repair confirmed (repair labour replaces the visit charge)</Checkbox>}
+            {sr.jobType === 'breakdown' && !quoteBased && <Checkbox checked={repair} onChange={setRepair}>Repair confirmed (repair labour replaces the visit charge)</Checkbox>}
+            <Text className="text-[13px] font-bold">Labour</Text>
+            <LineRows rows={labour} onChange={setLabour} namePlaceholder="e.g. Compressor replacement labour" />
+            <Button size="sm" variant="secondary" icon={Plus} className="self-start" onPress={() => setLabour((x) => [...x, { name: '', price: '' }])}>Add labour</Button>
+            <Text className="pt-2 text-[13px] font-bold">Parts from the list</Text>
             {(partList?.items || []).map((p: any) => (
               <View key={p._id} className="flex-row items-center justify-between gap-2">
                 <Text className="min-w-0 flex-1 text-[13.5px]" numberOfLines={2}>{p.name} <Text className="text-[13.5px] text-neutral-500">· {inr(p.price)}/{p.unit}{p.coveredBy?.length ? ` · covered by ${p.coveredBy.join(', ').toUpperCase()}` : ''}</Text></Text>
@@ -92,20 +133,24 @@ function OnSite({ sr, reload }: { sr: any; reload: () => void }) {
               </View>
             ))}
             {!partList?.items?.length && <Text className="text-[13.5px] text-neutral-500">No parts in the list for this product.</Text>}
-            <Button variant="secondary" disabled={!!busy || !!quote} loading={busy === 'parts'} onPress={saveParts}>Save parts & send price</Button>
-            <Text className="text-[11.5px] text-neutral-500">A part not in the list? Ask your service company to add it; you cannot type a price.</Text>
+            <Text className="pt-2 text-[13px] font-bold">Parts not in the list</Text>
+            <LineRows rows={custom} onChange={setCustom} qty namePlaceholder="Part name" />
+            <Button size="sm" variant="secondary" icon={Plus} className="self-start" onPress={() => setCustom((x) => [...x, { name: '', price: '', qty: '1' }])}>Add part</Button>
+            <Button className="mt-2" disabled={!!busy || !!quote} loading={busy === 'parts'} onPress={saveQuote}>Send quote to customer</Button>
+            <Text className="text-[11.5px] text-neutral-500">Prices before GST. The customer approves the quote in their app; start the work only after approval. Quotes are recorded — never agree a price outside the app.</Text>
           </Panel>
         </Section>
       )}
 
       {quote && (
         <Panel className="gap-1 border-amber-200 bg-amber-50">
-          <Text className="text-[13.5px] font-semibold text-amber-900">Waiting for customer approval: {inr(quote.oldTotal)} → {inr(quote.newTotal)}</Text>
-          <Text className="text-[11.5px] text-amber-900">{quote.reason}. Do not start the extra work until it is approved. Expires {fmtDateTime(quote.expiresAt)}.</Text>
+          <Text className="text-[13.5px] font-semibold text-amber-900">{quote.status === 'admin_review' ? 'Waiting for Aftenza approval' : 'Waiting for customer approval'}: {inr(quote.oldTotal)} → {inr(quote.newTotal)}</Text>
+          <Text className="text-[11.5px] text-amber-900">{quote.reason}. Do not start the work until it is approved.{quote.expiresAt ? ` Expires ${fmtDateTime(quote.expiresAt)}.` : ' The quote is above the approval limit, so Aftenza checks it first.'}</Text>
           <Button size="sm" variant="secondary" className="self-start" onPress={reload}>Refresh</Button>
         </Panel>
       )}
-      {['rejected', 'expired'].includes(sr.quote?.status) && <Panel><Text className="text-[13.5px] text-neutral-700">Revised price {sr.quote.status}. {sr.quote.status === 'expired' ? 'Do only the booked work and offer a follow-up visit.' : ''}</Text></Panel>}
+      {sr.quote?.status === 'admin_rejected' && <Note tone="bg-red-50 text-red-800">Quote not approved by Aftenza{sr.quote.adminNote ? `: ${sr.quote.adminNote}` : ''}. Change it and send again.</Note>}
+      {sr.quote?.status === 'expired' && <Panel><Text className="text-[13.5px] text-neutral-700">Quote expired. Do only the work already agreed and offer a follow-up visit.</Text></Panel>}
 
       {sr.bill && (
         <Section title="3 · Bill">
@@ -134,6 +179,8 @@ export default function JobDetail() {
   const [otp, setOtp] = useState('');
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
+  const [releasing, setReleasing] = useState(false);
+  const [releaseReason, setReleaseReason] = useState('');
 
   useEffect(() => {
     if (sr) {
@@ -154,6 +201,11 @@ export default function JobDetail() {
   const sendOtp = () => run('otp', async () => { await saveReport(); await api(`/field/${id}/otp`, { method: 'POST' }); }, 'OTP sent to customer');
   const verifyOtp = () => run('verify', () => api(`/field/${id}/otp/verify`, { method: 'POST', body: { otp } }), 'Customer confirmed');
   const submit = () => run('submit', async () => { await saveReport(); await api(`/field/${id}/submit`, { method: 'POST' }); }, 'eFSR submitted for review');
+  const giveBack = async () => {
+    if (await confirm('Give this job back? It goes to another engineer. Giving jobs back often is reported to the admin.', { ok: 'Give back', destructive: true })) {
+      run('release', () => api(`/field/${id}/release`, { method: 'POST', body: { reason: releaseReason } }), 'Job given back');
+    }
+  };
   const collectFailed = async () => {
     if (await confirm(`Confirm you collected ₹${sr.bill.due} in cash?`)) run('cash', () => api(`/field/${id}/collect-cash`, { method: 'POST', body: { amount: sr.bill.due } }), 'Cash recorded');
   };
@@ -206,6 +258,19 @@ export default function JobDetail() {
         {(sr.status === 'assigned' || (sr.status === 'in_progress' && !sr.report?.checkIn?.at)) && (
           <Button className="h-12" icon={MapPin} loading={busy === 'checkin'} onPress={checkIn}>{busy === 'checkin' ? 'Getting location...' : 'Check in at site (GPS)'}</Button>
         )}
+        {sr.status === 'assigned' && (releasing ? (
+          <Panel className="gap-2">
+            <Field label="Why are you giving this job back?">
+              <Select value={releaseReason} onChange={setReleaseReason} placeholder="Choose a reason" options={RELEASE_REASONS} />
+            </Field>
+            <View className="flex-row gap-2">
+              <Button variant="secondary" className="flex-1" onPress={() => setReleasing(false)}>Keep the job</Button>
+              <Button variant="danger" className="flex-1" disabled={!releaseReason || !!busy} loading={busy === 'release'} onPress={giveBack}>Give back</Button>
+            </View>
+          </Panel>
+        ) : (
+          <Button variant="ghost" icon={Undo2} textClassName="text-red-700" onPress={() => setReleasing(true)}>Can't attend? Give the job back</Button>
+        ))}
 
         {sr.status === 'in_progress' && form && (
           <>
@@ -218,7 +283,7 @@ export default function JobDetail() {
             {sr.report?.checkIn?.at && <OnSite key={`${sr.updatedAt}`} sr={sr} reload={reload} />}
             <Section title="Service report">
               <Panel className="gap-3">
-                <Field label="Equipment serial number"><Input value={form.serialNumber} onChangeText={set('serialNumber')} autoCapitalize="characters" /></Field>
+                <SerialInput label="Equipment serial number" value={form.serialNumber} onChange={set('serialNumber')} />
                 <Field label="CRM / SR reference"><Input value={form.crmRef} onChangeText={set('crmRef')} /></Field>
                 <Field label="Work performed"><Input multiline value={form.workDone} onChangeText={set('workDone')} /></Field>
                 <Field label="Readings (one per line, e.g. DC bus: 540V)"><Input multiline value={form.readings} onChangeText={set('readings')} /></Field>

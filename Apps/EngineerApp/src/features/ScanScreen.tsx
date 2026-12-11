@@ -1,18 +1,21 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { Ban, Camera, CheckCircle2, MessageSquareText, QrCode, ScanLine, Upload } from 'lucide-react-native';
+import { Ban, CheckCircle2, FileText, MessageSquareText, QrCode, ScanLine, Upload } from 'lucide-react-native';
 import { ProductFacts, ProductHero, ServiceTimeline } from '@aftenza/shared/components/ProductRecord';
+import { AreaPicker, LabelScanCard, ProductTypePicker, SerialInput, type LabelScan } from '@aftenza/shared/components/ProductForm';
 import { api, uploadFiles } from '@aftenza/shared/lib/api';
-import { pickDocument, takePhoto } from '@aftenza/shared/lib/pickers';
+import { pickDocument } from '@aftenza/shared/lib/pickers';
 import { useApi } from '@aftenza/shared/lib/useApi';
 import { useToast } from '@aftenza/shared/context/ToastContext';
-import { Button, C, ErrorNote, Field, Input, Page, Panel, Screen, Section, Select, Skeleton, Text } from '@aftenza/shared/ui';
+import { Button, C, ErrorNote, Field, Input, Page, Panel, Screen, Section, Skeleton, Text } from '@aftenza/shared/ui';
 import { DateField } from '@aftenza/shared/ui/DateField';
+import PhotoPicker, { fullUrl } from './PhotoPicker';
 import QrScanner from './QrScanner';
 
 const EMPTY = {
-  customerPhone: '', customerName: '', productId: '', brand: '', model: '', subtypeId: '', serialNumber: '',
+  customerPhone: '', customerName: '', area: '', group: '', subtypeId: '', other: false, productTypeName: '', brand: '', model: '', serialNumber: '',
   purchaseDate: '', warrantyEnd: '', invoiceUrl: '', images: [] as string[], line: '', city: '', pincode: '',
 };
 const OTP_LENGTH = 4;
@@ -23,10 +26,31 @@ const CodeChip = ({ code }: { code: string }) => (
   </View>
 );
 
+/** Nameplate photos and invoice saved when the sticker was registered. */
+function RegistrationFiles({ p }: { p: any }) {
+  const images: string[] = p.images || [];
+  if (!images.length && !p.invoiceUrl) return null;
+  return (
+    <Section title="Nameplate & invoice">
+      <Panel className="gap-3">
+        {images.length > 0 && (
+          <View className="flex-row flex-wrap gap-2">
+            {images.map((u) => (
+              <Pressable key={u} onPress={() => Linking.openURL(fullUrl(u))} className="h-20 w-20 overflow-hidden rounded-xl border border-[#e6ebf3] bg-[#f7f9fd]">
+                <Image source={{ uri: fullUrl(u) }} contentFit="cover" style={{ width: '100%', height: '100%' }} />
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {p.invoiceUrl ? <Button variant="secondary" icon={FileText} onPress={() => Linking.openURL(fullUrl(p.invoiceUrl))}>View invoice</Button> : null}
+      </Panel>
+    </Section>
+  );
+}
+
 /** New sticker: product + customer details, then the customer's SMS OTP confirms the product goes on their number. */
 function RegisterForm({ code, onDone }: { code: string; onDone: () => void }) {
   const toast = useToast();
-  const { data: catalog } = useApi('/products?limit=200');
   const { data: subtypes } = useApi('/catalog/subtypes?limit=200');
   const [f, setF] = useState(EMPTY);
   const [step, setStep] = useState<'form' | 'otp'>('form');
@@ -35,29 +59,34 @@ function RegisterForm({ code, onDone }: { code: string; onDone: () => void }) {
   const [error, setError] = useState('');
 
   const set = (k: keyof typeof EMPTY) => (v: string) => setF((s) => ({ ...s, [k]: v }));
-  const catalogItem = catalog?.items?.find((x: any) => x._id === f.productId);
-  const pick = (id: string) => {
-    const p = catalog?.items?.find((x: any) => x._id === id);
-    setF((s) => ({ ...s, productId: id, brand: p?.brand || s.brand, model: p?.model || s.model, subtypeId: p?.subtypeId || s.subtypeId }));
-  };
+  /** AI read the label: fill what it found, keep what was already typed for the rest. */
+  const fromScan = (r: LabelScan) => setF((s) => ({
+    ...s,
+    brand: r.brand || s.brand, model: r.model || s.model, serialNumber: r.serialNumber || s.serialNumber, purchaseDate: r.purchaseDate || s.purchaseDate,
+    group: r.group || s.group,
+    ...(r.subtypeId ? { subtypeId: r.subtypeId, other: false, productTypeName: '' } : r.productTypeName ? { subtypeId: '', other: true, productTypeName: r.productTypeName } : {}),
+  }));
   const body = () => {
-    const { line, city, pincode, ...rest } = f;
-    return { ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== '' && !(Array.isArray(v) && !v.length))), installAddress: { line, city, pincode } };
+    const { line, city, pincode, other, ...rest } = f;
+    const product = { ...rest, productTypeName: other ? f.productTypeName.trim() : '', subtypeId: other ? '' : f.subtypeId };
+    return { ...Object.fromEntries(Object.entries(product).filter(([, v]) => v !== '' && !(Array.isArray(v) && !v.length))), installAddress: { line, city, pincode } };
   };
-  const upload = async (key: 'images' | 'invoiceUrl') => {
+  const attachInvoice = async () => {
     try {
-      const files = key === 'images' ? await takePhoto() : await pickDocument();
+      const files = await pickDocument();
       if (!files.length) return;
-      setBusy(key);
+      setBusy('invoiceUrl');
       const urls = await uploadFiles(files);
-      setF((s) => (key === 'images' ? { ...s, images: [...s.images, ...urls] } : { ...s, invoiceUrl: urls[0] }));
-      toast.success(key === 'images' ? 'Photo added' : 'Invoice attached');
+      setF((s) => ({ ...s, invoiceUrl: urls[0] }));
+      toast.success('Invoice attached');
     } catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
   };
 
   const sendOtp = async () => {
     if (!/^\d{10}$/.test(f.customerPhone)) return setError("Enter the customer's 10-digit mobile number");
-    if (!f.brand || !f.serialNumber || !(f.model || f.subtypeId)) return setError('Brand, serial number and the model or product type are required');
+    if (!f.area) return setError('Choose where the product is installed (Home, Office…)');
+    if (!f.subtypeId && !(f.other && f.productTypeName.trim())) return setError('Choose the product type, or pick "Other" and type it');
+    if (!f.brand || !f.serialNumber) return setError('Brand and serial number are required');
     setBusy('otp'); setError('');
     try {
       const r = await api(`/qr/scan/${code}/otp`, { method: 'POST', body: body() });
@@ -110,31 +139,24 @@ function RegisterForm({ code, onDone }: { code: string; onDone: () => void }) {
       </Section>
 
       <Section title="Product">
-        <Panel className="gap-3.5">
-          <Field label="Pick from catalog (optional)">
-            <Select value={f.productId} onChange={pick} placeholder="Not listed — enter manually" options={[{ value: '', label: 'Not listed — enter manually' }, ...(catalog?.items || []).map((p: any) => ({ value: p._id, label: `${p.brand} · ${p.model}` }))]} />
-          </Field>
+        <View className="gap-3">
+          <LabelScanCard onResult={fromScan} />
+          <Panel className="gap-3.5">
+          <AreaPicker value={f.area} onChange={set('area')} />
+          <ProductTypePicker value={{ group: f.group, subtypeId: f.subtypeId, other: f.other, productTypeName: f.productTypeName }} subtypes={subtypes?.items || []} onChange={(v) => setF((s) => ({ ...s, ...v }))} />
           <Field label="Brand"><Input placeholder="e.g. Voltas, LG" value={f.brand} onChangeText={set('brand')} /></Field>
           <Field label="Model"><Input placeholder="As on the nameplate" value={f.model} onChangeText={set('model')} /></Field>
-          <Field label="Product type">
-            {catalogItem?.subtypeId
-              ? <Input editable={false} value={subtypes?.items?.find((s: any) => s._id === f.subtypeId)?.name || ''} className="bg-neutral-100" />
-              : <Select value={f.subtypeId} onChange={set('subtypeId')} placeholder="Choose (for example Split AC 1.5 Ton)" options={(subtypes?.items || []).map((s: any) => ({ value: s._id, label: `${s.category} · ${s.name}` }))} />}
-          </Field>
-          <Field label="Serial number"><Input placeholder="From the nameplate" autoCapitalize="characters" value={f.serialNumber} onChangeText={set('serialNumber')} /></Field>
+          <SerialInput value={f.serialNumber} onChange={set('serialNumber')} />
           <View className="flex-row gap-2.5">
             <View className="flex-1"><Field label="Purchase date"><DateField value={f.purchaseDate} onChange={set('purchaseDate')} max={new Date()} /></Field></View>
             <View className="flex-1"><Field label="Warranty till"><DateField value={f.warrantyEnd} onChange={set('warrantyEnd')} /></Field></View>
           </View>
-          <View className="flex-row gap-2">
-            <Button variant="secondary" className="flex-1" icon={Camera} loading={busy === 'images'} disabled={!!busy} onPress={() => upload('images')}>
-              {f.images.length ? `${f.images.length} photo${f.images.length > 1 ? 's' : ''}` : 'Nameplate photo'}
-            </Button>
-            <Button variant="secondary" className="flex-1" icon={Upload} loading={busy === 'invoiceUrl'} disabled={!!busy} onPress={() => upload('invoiceUrl')}>
-              {f.invoiceUrl ? 'Invoice ✓' : 'Invoice'}
-            </Button>
-          </View>
-        </Panel>
+          <PhotoPicker label="Nameplate photo" urls={f.images} onChange={(images) => setF((s) => ({ ...s, images }))} />
+          <Button variant="secondary" icon={Upload} loading={busy === 'invoiceUrl'} disabled={!!busy} onPress={attachInvoice}>
+            {f.invoiceUrl ? 'Invoice ✓' : 'Invoice'}
+          </Button>
+          </Panel>
+        </View>
       </Section>
 
       <ErrorNote>{error}</ErrorNote>
@@ -189,6 +211,7 @@ function ScanResult({ code }: { code: string }) {
       </Panel>
       <ProductHero p={p} />
       <ProductFacts p={p} />
+      <RegistrationFiles p={p} />
       <ServiceTimeline history={p.history} />
       {again}
     </View>

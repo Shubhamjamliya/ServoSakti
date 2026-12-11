@@ -7,7 +7,7 @@ const { audit } = require('../services/realtime');
 
 const clean = (b) => {
   const out = {};
-  ['name', 'city', 'state', 'country', 'maxRadiusKm', 'active'].forEach((k) => b[k] !== undefined && (out[k] = b[k]));
+  ['name', 'city', 'state', 'country', 'maxRadiusKm', 'visitCharge', 'active'].forEach((k) => b[k] !== undefined && (out[k] = b[k] === '' ? null : b[k]));
   if (b.coordinates !== undefined) {
     out.coordinates = (b.coordinates || []).map((c) => ({ latitude: Number(c.latitude ?? c.lat), longitude: Number(c.longitude ?? c.lng) }));
     if (out.coordinates.some((c) => !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude))) throw new ApiError(400, 'Zone coordinates must be numbers');

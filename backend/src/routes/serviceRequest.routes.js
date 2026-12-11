@@ -16,6 +16,8 @@ router.post('/:id/rate-engineer', allow('vendor_owner'), ctrl.rateEngineer);
 router.post('/:id/pay', allow('customer'), ctrl.pay);
 router.get('/:id/invoice', ctrl.invoice);
 router.post('/:id/quote', allow('customer'), ctrl.respondQuote);
+router.patch('/:id/quote/review', allow('admin'), ctrl.reviewQuote);
+router.post('/:id/off-app', allow('customer'), ctrl.offAppCheck);
 router.patch('/:id/reschedule', allow('customer'), ctrl.reschedule);
 router.post('/:id/dispute', allow('customer'), ctrl.dispute);
 

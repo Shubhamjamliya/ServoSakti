@@ -15,7 +15,7 @@ const { audit } = require('../services/realtime');
  */
 const SUBTYPE = { path: 'subtypeId', select: 'category name' };
 const RESOURCES = {
-  subtypes: { Model: Subtype, fields: ['category', 'name', 'sortOrder', 'active'], search: ['category', 'name'], filters: ['category', 'active'], sort: { category: 1, sortOrder: 1, name: 1 } },
+  subtypes: { Model: Subtype, fields: ['group', 'category', 'name', 'sortOrder', 'active'], search: ['category', 'name'], filters: ['group', 'category', 'active'], sort: { group: 1, category: 1, sortOrder: 1, name: 1 } },
   'price-cards': { Model: PriceCard, fields: ['subtypeId', 'jobType', 'brand', 'price', 'visitCharge', 'active'], search: ['brand'], filters: ['subtypeId', 'jobType', 'active'], populate: SUBTYPE },
   'add-ons': { Model: AddOn, fields: ['name', 'description', 'price', 'subtypeIds', 'jobTypes', 'active'], search: ['name'], filters: ['active'] },
   parts: { Model: Part, fields: ['name', 'code', 'unit', 'price', 'coveredBy', 'partWarrantyDays', 'subtypeIds', 'active'], search: ['name', 'code'], filters: ['active'], sort: { name: 1 } },

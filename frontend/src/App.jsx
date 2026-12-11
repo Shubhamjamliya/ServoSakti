@@ -1,17 +1,19 @@
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import Login from './modules/auth/pages/Login.jsx';
-import { AUTH_ROLES, getSession } from './shared/constants/authRoles.js';
+import { AUTH_ROLES } from './shared/constants/authRoles.js';
 import { oemRoutes } from './modules/oem/routes.jsx';
 import { vendorRoutes } from './modules/vendor/routes.jsx';
 import { adminRoutes } from './modules/admin/routes.jsx';
 import { engineerRoutes } from './modules/engineer/routes.jsx';
 import { customerRoutes } from './modules/customer/routes.jsx';
 
-/** QR sticker link (<site>/p/<code>): customers open the product; an engineer signed in on this phone opens the scan page. */
+/**
+ * QR sticker link (<site>/p/<code>) read by a phone camera / Google Lens: always the customer side (login first if
+ * needed). Engineers scan from the scanner inside their app, which reads the code straight from the link.
+ */
 function QrEntry() {
   const { code } = useParams();
-  const engineer = getSession('engineer').token && !getSession('customer').token;
-  return <Navigate to={engineer ? `/engineer/scan/${code}` : `/customer/scan/${code}`} replace />;
+  return <Navigate to={`/customer/scan/${code}`} replace />;
 }
 
 export default function App() {

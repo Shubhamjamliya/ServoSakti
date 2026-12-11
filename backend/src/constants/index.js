@@ -10,6 +10,9 @@ module.exports = {
   DISPATCH_PRIORITY: [1, 2, 3, 4],
   MIN_APPROVED_CALLS_FOR_RECHARGE: 5,
   RECHARGE_DAYS: 28,
+  // where a product is installed, and the top-level product groups above Subtype.category
+  PRODUCT_AREAS: ['Home', 'Office', 'Factory', 'Gym', 'Hospital'],
+  PRODUCT_GROUPS: ['Electrical', 'Electronics', 'Machinery'],
   // KYC documents collected at sign-up. Engineers need Aadhaar + driving licence + one of ITI certificate / experience letter.
   ENGINEER_KYC: ['Aadhaar card', 'Driving licence', 'ITI certificate', 'Experience letter'],
   ENGINEER_KYC_ANY_OF: ['ITI certificate', 'Experience letter'],

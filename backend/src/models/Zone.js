@@ -13,6 +13,7 @@ const schema = new Schema({
     validate: { validator: (v) => Array.isArray(v) && v.length >= 3, message: 'A zone needs at least 3 points' },
   },
   maxRadiusKm: Number, // optional per-zone override of the global dispatch radius
+  visitCharge: { type: Number, min: 0 }, // fixed visit / inspection charge here; empty = Settings → default visit charge
   active: { type: Boolean, default: true, index: true },
 }, { timestamps: true });
 

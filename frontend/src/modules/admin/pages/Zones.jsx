@@ -12,7 +12,7 @@ import { api } from '@/shared/lib/api';
 import { useApi } from '@/shared/lib/useApi';
 import { useToast } from '@/shared/context/ToastContext';
 
-const EMPTY = { name: '', city: '', state: '', maxRadiusKm: '', coordinates: [] };
+const EMPTY = { name: '', city: '', state: '', maxRadiusKm: '', visitCharge: '', coordinates: [] };
 
 function ZoneDialog({ zone, others, onClose, onSaved }) {
   const toast = useToast();
@@ -20,7 +20,7 @@ function ZoneDialog({ zone, others, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const open = zone !== null;
   // re-seed the form whenever a different zone (or "new") is opened
-  useEffect(() => { setF(open ? { ...EMPTY, ...zone, maxRadiusKm: zone?.maxRadiusKm ?? '' } : null); }, [zone, open]);
+  useEffect(() => { setF(open ? { ...EMPTY, ...zone, maxRadiusKm: zone?.maxRadiusKm ?? '', visitCharge: zone?.visitCharge ?? '' } : null); }, [zone, open]);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
 
   const save = async (e) => {
@@ -28,7 +28,7 @@ function ZoneDialog({ zone, others, onClose, onSaved }) {
     if (f.coordinates.length < 3) return toast.error('Draw the zone on the map — at least 3 points');
     setBusy(true);
     try {
-      const body = { name: f.name, city: f.city, state: f.state, coordinates: f.coordinates, maxRadiusKm: f.maxRadiusKm === '' ? null : Number(f.maxRadiusKm) };
+      const body = { name: f.name, city: f.city, state: f.state, coordinates: f.coordinates, maxRadiusKm: f.maxRadiusKm === '' ? null : Number(f.maxRadiusKm), visitCharge: f.visitCharge === '' ? null : Number(f.visitCharge) };
       await api(zone?._id ? `/zones/${zone._id}` : '/zones', { method: zone?._id ? 'PATCH' : 'POST', body });
       toast.success('Zone saved');
       onSaved();
@@ -47,6 +47,7 @@ function ZoneDialog({ zone, others, onClose, onSaved }) {
               <div className="space-y-1.5"><Label>City</Label><Input value={f.city || ''} onChange={set('city')} /></div>
               <div className="space-y-1.5"><Label>State</Label><Input value={f.state || ''} onChange={set('state')} /></div>
               <div className="space-y-1.5"><Label>Max dispatch radius (km, optional)</Label><Input type="number" min="0" value={f.maxRadiusKm} onChange={set('maxRadiusKm')} placeholder="Uses the global radius when empty" /></div>
+              <div className="space-y-1.5"><Label>Visit charge (₹, optional)</Label><Input type="number" min="0" value={f.visitCharge} onChange={set('visitCharge')} placeholder="Uses the default visit charge when empty" /></div>
             </div>
             <ZoneMap coordinates={f.coordinates} others={others.filter((z) => z._id !== zone?._id)} onChange={(coordinates) => setF((s) => ({ ...s, coordinates }))} />
             <div className="flex justify-end gap-2">
@@ -88,6 +89,7 @@ export default function Zones() {
           { key: 'state', label: 'State' },
           { key: 'coordinates', label: 'Points', render: (r) => r.coordinates.length, csv: (r) => r.coordinates.length },
           { key: 'maxRadiusKm', label: 'Radius (km)', render: (r) => r.maxRadiusKm ?? 'Global' },
+          { key: 'visitCharge', label: 'Visit charge', render: (r) => (r.visitCharge != null ? `₹${r.visitCharge}` : 'Default') },
           { key: 'engineers', label: 'Engineers' },
           { key: 'companies', label: 'Companies' },
           { key: 'active', label: 'Status', render: (r) => <Badge tone={r.active ? 'green' : 'gray'}>{r.active ? 'Active' : 'Inactive'}</Badge> },

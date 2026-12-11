@@ -56,6 +56,16 @@ const schema = new Schema({
     surchargeEngineerShare: { type: Number, default: 70 }, // % of slot surcharges paid to the engineer
     prepaidDiscountPercent: { type: Number, default: 5 }, // on service + add-ons, never on parts
     approvalWindowMinutes: { type: Number, default: 30 }, // a revised quote expires after this
+    defaultVisitCharge: { type: Number, default: 199 }, // zones without their own visit charge use this
+    visitChargeOnApproval: { type: String, enum: ['deduct', 'add'], default: 'deduct' }, // approved repair: visit charge adjusted in it, or charged on top
+    quoteApprovalLimit: { type: Number, default: 5000 }, // ₹ (with GST): an engineer's quote above this waits for the admin first; 0 = never
+    commission: { // Aftenza's share of every job; the rest goes to the independent engineer or the service company
+      independentPercent: { type: Number, default: 20 },
+      vendorPercent: { type: Number, default: 15 },
+      partsPercent: { type: Number, default: 0 }, // parts are bought by the engineer / company: passed on at the listed price
+    },
+    rejectedQuoteAlert: { type: Number, default: 5 }, // admins are alerted when an engineer has this many rejected quotes in 30 days
+    releaseAlert: { type: Number, default: 3 }, // ...or has given back this many accepted jobs in 30 days
     coverageGraceDays: { type: Number, default: 7 },
     paymentHoldMinutes: { type: Number, default: 15 }, // unpaid prepaid bookings are released after this
     cancellationFreeHours: { type: Number, default: 2 },

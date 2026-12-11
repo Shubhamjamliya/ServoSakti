@@ -124,21 +124,40 @@ exports.verifyProduct = asyncHandler(async (req, res) => {
   res.json({ ...result, serviceRequest: sr });
 });
 
+const MAX_LINE = 200000; // ₹ sanity cap on one typed labour or part line
+const cleanName = (v) => String(v || '').trim().slice(0, 80);
+const cleanPrice = (v, what) => {
+  const n = Math.round(Number(v) * 100) / 100;
+  if (!(n > 0) || n > MAX_LINE) throw new ApiError(400, `Enter a valid price for ${what}`);
+  return n;
+};
+
 /**
- * Parts and extras from the parts list (the full list each time) and, for breakdowns, the repair itself.
- * A part replaced on an earlier visit that fails inside its part warranty is free.
+ * The engineer's quote (the full quote each time): labour lines typed on site, parts from the parts list and parts not
+ * in the list (name + price). A part replaced on an earlier visit that fails inside its part warranty is free.
+ * Any increase goes to the customer (and above the limit to the admin first) as a quote.
  */
 exports.setParts = asyncHandler(async (req, res) => {
   const sr = await myJob(req);
   requireStarted(sr);
-  if (sr.bill && !sr.verification?.nameplatePhoto) throw new ApiError(400, 'Verify the product (nameplate photo) first');
+  if (sr.bill && !sr.verification?.nameplatePhoto) throw new ApiError(400, 'Verify the product (nameplate photo and serial number) first');
+  const labour = (req.body.labour || []).filter((l) => cleanName(l.name) || Number(l.price) > 0).map((l) => {
+    const name = cleanName(l.name);
+    if (!name) throw new ApiError(400, 'Describe each labour line');
+    return { name, price: cleanPrice(l.price, name) };
+  });
+  const custom = (req.body.parts || []).filter((p) => !p.partId && Number(p.qty) > 0).map((p) => {
+    const name = cleanName(p.name);
+    if (!name) throw new ApiError(400, 'Name each part that is not in the list');
+    return { name, qty: Math.min(99, Math.round(Number(p.qty))), price: cleanPrice(p.price, name), custom: true, coveredBy: [] };
+  });
   const wanted = (req.body.parts || []).filter((p) => p.partId && Number(p.qty) > 0);
   const docs = await Part.find({ _id: { $in: wanted.map((p) => p.partId) }, active: true }).lean();
   const byId = new Map(docs.map((d) => [String(d._id), d]));
   const earlier = sr.passportId
     ? await ServiceRequest.find({ _id: { $ne: sr._id }, passportId: sr.passportId, status: { $in: ['approved', 'closed'] } }).select('parts approvedAt').lean()
     : [];
-  const parts = wanted.map((w) => {
+  const listed = wanted.map((w) => {
     const part = byId.get(String(w.partId));
     if (!part) throw new ApiError(400, 'One of the parts is not in the parts list');
     if (part.subtypeIds?.length && sr.subtypeId && !part.subtypeIds.some((s) => String(s) === String(sr.subtypeId))) throw new ApiError(400, `${part.name} does not fit this product`);
@@ -146,22 +165,32 @@ exports.setParts = asyncHandler(async (req, res) => {
     const partWarranty = earlier.some((e) => new Date(e.approvedAt) >= since && (e.parts || []).some((p) => String(p.partId) === String(part._id)));
     return { partId: part._id, name: part.name, code: part.code, unit: part.unit, qty: Number(w.qty), price: part.price, coveredBy: part.coveredBy || [], partWarranty };
   });
+  const parts = [...listed, ...custom];
   const repair = sr.jobType === 'breakdown' ? req.body.repair !== false : sr.repair;
   if (!sr.bill) {
-    Object.assign(sr, { parts, repair });
+    Object.assign(sr, { labour, parts, repair });
     await sr.save();
     return res.json({ applied: true, serviceRequest: sr });
   }
-  const reason = parts.length ? `Parts: ${parts.map((p) => `${p.name} × ${p.qty}`).join(', ')}` : 'Repair confirmed';
-  const result = await booking.proposeChange(sr, { parts, repair }, { reason, changes: [reason], actor: req.user });
+  const reason = [
+    labour.length && `Labour: ${labour.map((l) => l.name).join(', ')}`,
+    parts.length && `Parts: ${parts.map((p) => `${p.name} × ${p.qty}`).join(', ')}`,
+  ].filter(Boolean).join('; ') || 'Repair confirmed';
+  const result = await booking.proposeChange(sr, { labour, parts, repair }, { reason, changes: [reason], actor: req.user });
   res.json({ ...result, serviceRequest: sr });
+});
+
+/** The engineer gives back an accepted job before reaching the site (it is offered again). */
+exports.release = asyncHandler(async (req, res) => {
+  const sr = await myJob(req);
+  res.json(await booking.releaseJob(sr, req.engineer, String(req.body.reason || '').trim()));
 });
 
 /** Cash handed over by the customer for what is due. */
 exports.collectCash = asyncHandler(async (req, res) => {
   const sr = await myJob(req);
   if (!['in_progress', 'failed'].includes(sr.status)) throw new ApiError(409, 'Cash can be collected only during or at the end of the visit');
-  if (sr.quote?.status === 'pending') throw new ApiError(409, 'Wait for the customer to approve or reject the revised price');
+  if (booking.quoteOpen(sr)) throw new ApiError(409, 'Wait for the quote to be approved or rejected');
   await payments.recordCash(sr, req.engineer, Number(req.body.amount));
   await sr.save();
   audit(req.user, 'sr.cash', 'ServiceRequest', sr._id, { amount: req.body.amount });
@@ -238,7 +267,7 @@ exports.submit = asyncHandler(async (req, res) => {
   if (!sr.otp?.verified && !report.customerSignature) throw new ApiError(400, 'Customer OTP or signature is required to close the service');
   if (sr.bill) {
     if (!sr.verification?.nameplatePhoto) throw new ApiError(400, 'Verify the product with a nameplate photo first');
-    if (sr.quote?.status === 'pending') throw new ApiError(409, 'The customer has not answered the revised price yet');
+    if (booking.quoteOpen(sr)) throw new ApiError(409, 'The quote has not been answered yet');
     await payments.syncBill(sr);
     if (sr.bill.due > 0) throw new ApiError(402, `₹${sr.bill.due} is still due. Collect it in cash or ask the customer to pay in the app.`);
   }

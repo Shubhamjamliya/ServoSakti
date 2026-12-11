@@ -4,19 +4,23 @@ const jwt = require('jsonwebtoken');
 const { ApiError, asyncHandler } = require('../utils/helpers');
 const { uploadImageBuffer, uploadFileBuffer, uploadRoot } = require('../services/storage.service');
 
-const IMAGE = ['.jpg', '.jpeg', '.png', '.webp', '.ico'];
+const IMAGE = ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.ico'];
 const ALLOWED = [...IMAGE, '.pdf'];
+const extOf = (file) => path.extname(file.originalname || '').toLowerCase();
+// Phone cameras may send a name without an extension (or a .jpg name on HEIC bytes): the mimetype decides then.
+const isImage = (file) => IMAGE.includes(extOf(file)) || /^image\//.test(file.mimetype || '');
+const isAllowed = (file) => ALLOWED.includes(extOf(file)) || isImage(file) || file.mimetype === 'application/pdf';
 
 // Memory storage: the storage service resizes images and sends them to the active provider.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => (ALLOWED.includes(path.extname(file.originalname).toLowerCase()) ? cb(null, true) : cb(new ApiError(400, 'Only images and PDF files are allowed'))),
+  fileFilter: (req, file, cb) => (isAllowed(file) ? cb(null, true) : cb(new ApiError(400, 'Only images and PDF files are allowed'))),
 });
 
 /** Stores one multer file; images follow the Developer Settings provider, PDFs stay local. */
 const storeFile = (file, dims) =>
-  IMAGE.includes(path.extname(file.originalname).toLowerCase()) && !file.originalname.toLowerCase().endsWith('.ico')
+  isImage(file) && extOf(file) !== '.ico' && file.mimetype !== 'image/x-icon' && file.mimetype !== 'image/vnd.microsoft.icon'
     ? uploadImageBuffer(file.buffer, dims)
     : uploadFileBuffer(file.buffer, file.originalname);
 

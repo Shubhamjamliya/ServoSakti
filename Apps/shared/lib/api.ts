@@ -42,6 +42,9 @@ function formOf(files: PickedFile[]) {
   return form;
 }
 
+/** Multipart body of picked files (field `files`), for api(path, { method: 'POST', body }). */
+export const filesForm = formOf;
+
 /** Uploads images/PDFs and resolves to their URLs. */
 export async function uploadFiles(files: PickedFile[]): Promise<string[]> {
   const res = await fetch(`${apiUrl()}/uploads`, { method: 'POST', headers: { Authorization: `Bearer ${getSession().token}` }, body: formOf(files) });

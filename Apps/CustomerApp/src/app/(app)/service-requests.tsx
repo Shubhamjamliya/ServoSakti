@@ -188,9 +188,11 @@ function NewRequestForm({ initialPassport, onClose, onDone }: { initialPassport?
           </Field>
         )}
 
-        <Field label="Payment">
-          <Toggle options={[['prepaid', 'Pay now (online)'], ['postpaid', 'Pay after service']]} value={f.paymentMode} onChange={set('paymentMode')} />
-        </Field>
+        {!estimate?.quoteBased && (
+          <Field label="Payment">
+            <Toggle options={[['prepaid', 'Pay now (online)'], ['postpaid', 'Pay after service']]} value={f.paymentMode} onChange={set('paymentMode')} />
+          </Field>
+        )}
 
         <View className="gap-2 pt-1">
           <View className="flex-row items-center justify-between">
@@ -270,9 +272,15 @@ function NewRequestForm({ initialPassport, onClose, onDone }: { initialPassport?
             <>
               <BillView bill={estimate.bill} showPayments={false} />
               {estimate.subscription && <Text className="text-[11.5px] text-[#5d667a]">{estimate.subscription.type.toUpperCase()} · PM visits used {estimate.subscription.pmVisitsUsed} of {estimate.subscription.pmVisitsTotal}</Text>}
-              {estimate.jobType === 'breakdown' && <Text className="text-[11.5px] text-[#5d667a]">The visit charge covers diagnosis. Repair labour and parts are added after the engineer checks, only with your approval. The visit charge is adjusted in the repair price.</Text>}
-              <View className="rounded-lg bg-[#f4f7fc] px-2.5 py-1.5"><Text className="text-[11.5px] text-[#475467]">Final price is confirmed after the engineer checks your product. Any increase needs your approval in the app.</Text></View>
-              {upfront > 0 && <Text className="text-[12.5px] font-semibold">To pay now: {inr(upfront)}{f.paymentMode === 'postpaid' ? <Text className="text-[12.5px] text-[#5d667a]"> (visit charge / slot surcharge, the rest after service)</Text> : null}</Text>}
+              {estimate.quoteBased ? (
+                <View className="gap-1 rounded-lg bg-[#f4f7fc] px-2.5 py-2">
+                  <Text className="text-[12px] font-bold text-[#0b1324]">You pay only the visit charge now</Text>
+                  <Text className="text-[11.5px] text-[#475467]">The engineer checks your product and sends a quote for the repair and parts in the app. Work starts only after you approve it{estimate.visitChargeOnApproval === 'add' ? '' : ', and the visit charge is adjusted in the repair price'}. If you don't approve, you pay only the visit charge.</Text>
+                </View>
+              ) : (
+                <View className="rounded-lg bg-[#f4f7fc] px-2.5 py-1.5"><Text className="text-[11.5px] text-[#475467]">Fixed price for this service. Any extra parts or work the engineer finds need your approval in the app.</Text></View>
+              )}
+              {upfront > 0 && <Text className="text-[12.5px] font-semibold">To pay now: {inr(upfront)}{f.paymentMode === 'postpaid' && !estimate.quoteBased ? <Text className="text-[12.5px] text-[#5d667a]"> (visit charge / slot surcharge, the rest after service)</Text> : null}</Text>}
               {upfront > 0 && <WalletToggle balance={estimate.walletBalance} checked={useWallet} onChange={setUseWallet} amount={upfront} />}
             </>
           )}

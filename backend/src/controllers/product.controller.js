@@ -60,7 +60,10 @@ async function passportScope(req) {
 }
 
 exports.listPassports = asyncHandler(async (req, res) => {
-  const data = await paginate(ProductPassport, await passportScope(req), req, { search: ['customerName', 'customerPhone', 'brand', 'model', 'serialNumber', 'warrantyNo'], filters: ['warrantyVerification'] });
+  const scope = await passportScope(req);
+  // unlisted=1: products saved with a typed product type that the admin has not linked to the list yet
+  const filter = req.query.unlisted === '1' ? { $and: [scope, { productTypeName: { $nin: [null, ''] }, subtypeId: null }] } : scope;
+  const data = await paginate(ProductPassport, filter, req, { search: ['customerName', 'customerPhone', 'brand', 'model', 'serialNumber', 'warrantyNo', 'productTypeName'], filters: ['warrantyVerification', 'area', 'group'] });
   data.items = data.items.map(withStatus);
   // Attach the OEM name (via the catalog product) so customers see who the product belongs to.
   const productIds = [...new Set(data.items.map((p) => p.productId).filter(Boolean).map(String))];
@@ -78,7 +81,7 @@ exports.listPassports = asyncHandler(async (req, res) => {
   res.json(data);
 });
 
-const PASSPORT_FIELDS = ['productId', 'warrantyNo', 'brand', 'model', 'serialNumber', 'invoiceUrl', 'purchaseDate', 'warrantyStart', 'warrantyEnd', 'images', 'category', 'subtypeId', 'customerName', 'customerPhone'];
+const PASSPORT_FIELDS = ['productId', 'warrantyNo', 'brand', 'model', 'serialNumber', 'invoiceUrl', 'purchaseDate', 'warrantyStart', 'warrantyEnd', 'images', 'category', 'subtypeId', 'productTypeName', 'area', 'group', 'customerName', 'customerPhone'];
 const pickFields = (obj, keys) => Object.fromEntries(Object.entries(obj || {}).filter(([k, v]) => keys.includes(k) && v !== undefined && v !== ''));
 const isOwner = (p, customer) => String(p.customerId) === String(customer._id) || p.customerPhone === customer.phone;
 /** A number the owner shared this product with: may view it and book service, nothing else. */
@@ -93,12 +96,13 @@ function forViewer(p, customer) {
   return { ...rest, access: 'shared', ownerName: p.customerName, customerPhone: maskPhone(p.customerPhone) };
 }
 
-/** Sets subtypeName/category from the subtype. */
+/** Sets subtypeName / category / group from the subtype; a typed product type is kept as a note of what was entered. */
 async function applySubtype(doc) {
+  if (doc.productTypeName !== undefined) doc.productTypeName = String(doc.productTypeName || '').trim().slice(0, 80) || undefined;
   if (!doc.subtypeId) return;
   const subtype = await Subtype.findOne({ _id: doc.subtypeId, active: true }).lean();
   if (!subtype) throw new ApiError(400, 'Choose a valid product type');
-  Object.assign(doc, { subtypeName: subtype.name, category: subtype.category });
+  Object.assign(doc, { subtypeName: subtype.name, category: subtype.category, group: subtype.group || doc.group });
 }
 
 /** Fills brand / model / type / warranty end from the catalog model and checks the required product fields. */
@@ -114,7 +118,7 @@ async function fillProduct(doc, user, { needPurchaseDate = false } = {}) {
   await applySubtype(doc);
   doc.serialNumber = String(doc.serialNumber || '').trim();
   if (!doc.brand || !doc.serialNumber) throw new ApiError(400, 'Brand and serial number are required');
-  if (!doc.model && !doc.subtypeId) throw new ApiError(400, 'Choose the model, or at least the product type (for example Split AC 1.5 Ton)');
+  if (!doc.model && !doc.subtypeId && !doc.productTypeName) throw new ApiError(400, 'Choose the product type (or type it in), or enter the model');
   if (needPurchaseDate && !doc.purchaseDate) throw new ApiError(400, 'Purchase date is required');
   if (doc.purchaseDate) {
     doc.warrantyStart = doc.warrantyStart || doc.purchaseDate;
@@ -181,13 +185,13 @@ exports.updatePassport = asyncHandler(async (req, res) => {
   if (req.user.role === 'customer' && !isOwner(doc, req.customer)) throw new ApiError(403, 'Only the owner can change this product');
   if (req.user.role === 'customer') {
     // customers keep their records tidy but cannot change what the warranty or the price depends on once verified
-    const patch = pickFields(req.body, ['images', 'invoiceUrl', 'purchaseDate', 'warrantyNo', ...(doc.verified ? [] : ['subtypeId', 'model'])]);
-    if (patch.subtypeId) await applySubtype(patch);
+    const patch = pickFields(req.body, ['images', 'invoiceUrl', 'purchaseDate', 'warrantyNo', 'area', ...(doc.verified ? [] : ['subtypeId', 'productTypeName', 'group', 'model'])]);
+    await applySubtype(patch);
     if ((patch.invoiceUrl || patch.purchaseDate) && doc.warrantyVerification !== 'approved') patch.warrantyVerification = doc.warrantyEnd && (patch.invoiceUrl || doc.invoiceUrl) ? 'pending' : doc.warrantyVerification;
     doc.set(patch);
   } else {
     const patch = pickFields(req.body, PASSPORT_FIELDS.filter((k) => !['customerPhone'].includes(k)));
-    if (patch.subtypeId) await applySubtype(patch);
+    await applySubtype(patch);
     doc.set(patch);
   }
   await doc.save();

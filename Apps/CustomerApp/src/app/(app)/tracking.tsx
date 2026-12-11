@@ -73,14 +73,18 @@ function MoneyBox({ r, onChange }: { r: any; onChange: () => void }) {
     try { await fn(); if (ok) toast.success(ok); setRescheduling(false); onChange(); } catch (e: any) { toast.error(e.message); } finally { setBusy(''); }
   };
   const quote = r.quote?.status === 'pending' ? r.quote : null;
+  // a visit + quote job still at the visit charge: no answer ends the visit (only the visit charge is paid)
+  const agreedWork = (r.bill?.lines || []).some((l: any) => ['labour', 'part', 'service'].includes(l.kind));
+  const offApp = r.offAppCheck?.askedAt && !r.offAppCheck?.answer;
+  const answerOffApp = (answer: 'yes' | 'no') => run(`offapp-${answer}`, () => api(`/service-requests/${r._id}/off-app`, { method: 'POST', body: { answer } }), answer === 'yes' ? 'Thank you. Our team will look into it.' : 'Thank you for confirming');
 
   const pay = () => run('pay', async () => { const { payment } = await api(`/service-requests/${r._id}/pay`, { method: 'POST', body: { useWallet } }); if (payment) await payWith(payment); }, 'Payment received');
   const dueNow = r.status === 'pending_payment' ? (r.bill?.upfront || r.bill?.due) : r.bill?.due;
   const walletBal = wallet?.balance || 0;
   const payLeft = Math.max(0, (dueNow || 0) - (useWallet ? walletBal : 0));
   const answer = async (decision: 'approve' | 'reject') => {
-    if (decision === 'reject' && !(await confirm('Rejecting ends this visit. You pay only the visit charge and anything extra you paid is refunded. Reject?', { ok: 'Reject', destructive: true }))) return;
-    run(decision, () => api(`/service-requests/${r._id}/quote`, { method: 'POST', body: { decision } }), decision === 'approve' ? 'Approved. The engineer will continue.' : 'Revised price rejected');
+    if (decision === 'reject' && !(await confirm('Rejecting ends this visit. You pay only the visit charge and anything extra you paid is refunded. Only repairs done through the app carry our repair warranty. Reject?', { ok: 'Reject', destructive: true }))) return;
+    run(decision, () => api(`/service-requests/${r._id}/quote`, { method: 'POST', body: { decision } }), decision === 'approve' ? 'Approved. The engineer will continue.' : 'Quote rejected');
   };
   const cancel = async () => {
     const note = r.status === 'assigned' ? 'An engineer is already assigned. If your slot is less than 2 hours away, a small cancellation fee applies. Cancel anyway?' : 'Cancel this request? Anything you paid is refunded in full.';
@@ -90,16 +94,34 @@ function MoneyBox({ r, onChange }: { r: any; onChange: () => void }) {
 
   return (
     <View className="gap-3">
+      {r.quote?.status === 'admin_review' && (
+        <View className="rounded-2xl border border-[#c7d9fc] bg-[#f5f8ff] p-3.5">
+          <Text className="text-[13px] font-bold">Quote being checked</Text>
+          <Text className="text-[12px] text-[#4a5263]">The engineer has sent a quote for your repair. Aftenza is checking it and you will get it to approve shortly.</Text>
+        </View>
+      )}
+
       {quote && (
         <View className="gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3.5">
-          <Text className="text-[13.5px] font-bold">Approve revised price</Text>
+          <Text className="text-[13.5px] font-bold">Approve the quote</Text>
           <Text className="text-[12.5px] text-[#4a5263]">{quote.reason}</Text>
           <Text className="text-[15px] font-bold">{inr(quote.oldTotal)} → {inr(quote.newTotal)}</Text>
           <View className="rounded-xl bg-white p-2.5"><BillView bill={quote.bill} showPayments={false} /></View>
-          <Text className="text-[11px] text-[#5d667a]">Waiting until {fmtDateTime(quote.expiresAt)}. If you do not answer, only the booked work is done at the booked price.</Text>
+          <Text className="text-[11px] text-[#5d667a]">Answer by {fmtDateTime(quote.expiresAt)}. {agreedWork ? 'If you do not answer, only the work already agreed is done.' : 'If you do not answer, the visit ends and you pay only the visit charge.'}</Text>
           <View className="flex-row gap-2">
             <Button variant="secondary" className="flex-1" disabled={!!busy} onPress={() => answer('reject')}>Reject</Button>
             <Button className="flex-1" disabled={!!busy} loading={busy === 'approve'} onPress={() => answer('approve')}>Approve</Button>
+          </View>
+        </View>
+      )}
+
+      {offApp && (
+        <View className="gap-2 rounded-2xl border border-[#e6ebf3] bg-[#fafbfd] p-3.5">
+          <Text className="text-[13px] font-bold">Quick check</Text>
+          <Text className="text-[12px] text-[#4a5263]">Did anyone offer to do this work for you outside the Aftenza app? Repairs done outside the app have no invoice and no repair warranty from us.</Text>
+          <View className="flex-row gap-2">
+            <Button size="sm" variant="secondary" className="flex-1" disabled={!!busy} loading={busy === 'offapp-no'} onPress={() => answerOffApp('no')}>No</Button>
+            <Button size="sm" variant="danger" className="flex-1" disabled={!!busy} loading={busy === 'offapp-yes'} onPress={() => answerOffApp('yes')}>Yes, report it</Button>
           </View>
         </View>
       )}

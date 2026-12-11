@@ -52,7 +52,7 @@ export default function Payouts() {
           { key: 'vendorName', label: 'Service company' },
           { key: 'engineerName', label: 'Engineer' },
           { key: 'jobType', label: 'Job', render: (r) => `${labelOf(JOB_TYPES, r.jobType)}${r.coverage && r.coverage !== 'none' ? ` · ${r.coverage === 'warranty' ? 'Warranty' : r.coverage.toUpperCase()}` : ''}`, csv: (r) => r.jobType },
-          { key: 'engineerAmount', label: 'Engineer', render: (r) => (r.rateMissing ? <Badge tone="red">No rate card</Badge> : inr(r.engineerAmount)) },
+          { key: 'engineerAmount', label: 'Engineer', render: (r) => (r.rateMissing ? <Badge tone="red">No price</Badge> : inr(r.engineerAmount)) },
           { key: 'vendorAmount', label: 'Service co.', render: (r) => (r.vendorAmount ? inr(r.vendorAmount) : '—') },
           { key: 'platformFee', label: 'Platform fee', render: (r) => inr(r.platformFee) },
           { key: 'cashCollected', label: 'Cash on site', render: (r) => (r.cashCollected ? inr(r.cashCollected) : '—') },
