@@ -127,8 +127,8 @@ export function DeleteAccount() {
             ['3.', 'Tap Delete Account and confirm.'],
           ],
           paras: [engineer
-            ? 'Finish or hand back any open jobs and settle your wallet balance first.'
-            : 'Open service requests must be completed or cancelled and any amount due must be paid first.'],
+            ? 'Finish or hand back any open jobs, withdraw your wallet balance and hand over any customer cash first. An urgent-job hold must be returned to you before deletion.'
+            : 'Deleting also removes your registered products and their warranty records. Download any invoices you need first.'],
         },
         {
           icon: Mail, title: 'Or request deletion by email',
@@ -138,9 +138,9 @@ export function DeleteAccount() {
           icon: Database, title: 'What is deleted and what is kept',
           bullets: [
             ['Deleted:', engineer
-              ? 'Your name, phone number, email, profile photo, KYC documents, bank details and location history.'
-              : 'Your name, phone number, email, saved addresses and profile photo. Your login is closed.'],
-            ['Kept:', 'Invoices, payment and job records, without your personal details, for as long as tax and accounting law requires (up to 8 years).'],
+              ? 'Your name, email, profile photo, KYC documents, bank details and location history (anonymised). Your mobile number is freed.'
+              : 'Your profile (name, mobile number, email, photo), saved addresses, registered products and notifications.'],
+            ['Kept:', 'Past service requests, invoices and payment records, as tax and accounting law requires (up to 8 years), and records needed for disputes, refunds or fraud checks.'],
           ],
         },
       ]} />
