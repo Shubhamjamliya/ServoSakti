@@ -1,5 +1,4 @@
 node_modules/
-.env
 *.log
 dist/
 build/
@@ -17,7 +16,6 @@ Apps/*/web-build/
 *.mobileprovision
 
 # Editor
-.vscode/
 .idea/
 .DS_Store
 branch_structure.json
@@ -26,3 +24,4 @@ temp_interactive_push.bat
 
 # Gradle build cache (machine-generated)
 .gradle/
+config.bat
