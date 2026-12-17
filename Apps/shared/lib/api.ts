@@ -1,3 +1,4 @@
+import { File as FsFile } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { apiUrl } from './config';
 import { clearSession, getSession } from './session';
@@ -36,8 +37,8 @@ function formOf(files: PickedFile[]) {
   const form = new FormData();
   files.forEach((f) => {
     if (Platform.OS === 'web') form.append('files', f.file || (f as any));
-    // React Native's FormData uploads a { uri, name, type } object as a file part
-    else form.append('files', { uri: f.uri, name: f.name, type: f.type } as any);
+    // SDK 58's global fetch (expo/fetch) reads file parts through bytes(); `uri` keeps React Native's fetch working too
+    else form.append('files', { uri: f.uri, name: f.name, type: f.type, bytes: () => new FsFile(f.uri).bytes() } as any);
   });
   return form;
 }
